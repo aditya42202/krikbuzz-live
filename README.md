@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a premium cricket match intelligence platform built with React and Express. Day 1 provides the public experience, authenticated dashboard shell, MongoDB user accounts, JWT sessions, password security, role middleware, and a foundation for native WebSockets.
+Krikbuzz Live is a cricket match centre with a product vision of live ball-by-ball scores, real-time updates, AI commentary, match predictions, leaderboards, and fan chat. The current application is built with React and Express and provides the public experience, authenticated dashboard shell, MongoDB user accounts, JWT sessions, password security, role middleware, and a foundation for native WebSockets. Match features that need future backend data are presented as placeholders.
 
 ## Features
 
