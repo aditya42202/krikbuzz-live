@@ -4,6 +4,10 @@ import Login from '../pages/Login.jsx'
 import Signup from '../pages/Signup.jsx'
 import Dashboard from '../pages/Dashboard.jsx'
 import Profile from '../pages/Profile.jsx'
+import LiveMatches from '../pages/LiveMatches.jsx'
+import Scorecard from '../pages/Scorecard.jsx'
+import MatchHistory from '../pages/MatchHistory.jsx'
+import AdminPanel from '../pages/AdminPanel.jsx'
 import ProtectedRoute from './ProtectedRoute.jsx'
 import AdminRoute from './AdminRoute.jsx'
 
@@ -15,8 +19,12 @@ export default function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+      <Route path="/matches" element={<LiveMatches />} />
+      <Route path="/scorecard" element={<Scorecard />} />
+      <Route path="/matches/:id/scorecard" element={<Scorecard />} />
+      <Route path="/history" element={<MatchHistory />} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-      <Route path="/admin" element={<ProtectedRoute><AdminRoute><Dashboard /></AdminRoute></ProtectedRoute>} />
+      <Route path="/admin" element={<ProtectedRoute><AdminRoute><AdminPanel /></AdminRoute></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

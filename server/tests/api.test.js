@@ -1,0 +1,50 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { createApp } from '../app.js'
+
+async function withServer(run) {
+  const server = http.createServer(createApp())
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    await run(`http://127.0.0.1:${server.address().port}`)
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  }
+}
+
+test('health endpoint reports API and database connection status', async () => {
+  await withServer(async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/health`)
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.status, 'ok')
+    assert.equal(body.backend, 'ok')
+    assert.equal(typeof body.database, 'string')
+    assert.equal(typeof body.uptimeSeconds, 'number')
+  })
+})
+
+test('administrator monitoring rejects unauthenticated requests', async () => {
+  await withServer(async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/admin/monitoring`)
+    assert.equal(response.status, 401)
+  })
+})
+
+test('API rejects browser origins outside the configured allowlist', async () => {
+  const previousClientUrl = process.env.CLIENT_URL
+  process.env.CLIENT_URL = 'http://localhost:5173'
+  try {
+    await withServer(async baseUrl => {
+      const response = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: 'https://untrusted.example' },
+      })
+      assert.equal(response.status, 403)
+      assert.deepEqual(await response.json(), { message: 'Origin is not allowed' })
+    })
+  } finally {
+    if (previousClientUrl === undefined) delete process.env.CLIENT_URL
+    else process.env.CLIENT_URL = previousClientUrl
+  }
+})

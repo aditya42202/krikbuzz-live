@@ -1,0 +1,15 @@
+# Day 1 and Day 2 Audit
+
+This is the initial audit, recorded before implementation changes.
+
+| Existing implementation | Identified problem | Proposed improvement | Files affected |
+|---|---|---|---|
+| Admin bootstrap queries the configured email and upgrades a matching account | A pre-existing fan can be promoted without proving the configured password | Verify the configured credentials before promotion and reject incomplete or invalid admin configuration | `server/server.js`, `server/models/User.js` |
+| The HTTP listener starts before MongoDB initialization; shutdown handling is absent | API traffic can arrive before persistence is ready, and simulator, WebSocket, HTTP, and database resources are not closed gracefully | Validate configuration, initialize persistence before listening, and close resources on shutdown | `server/server.js`, `server/config/database.js`, `server/websocket/websocketServer.js`, `server/services/ballSimulator.js` |
+| Auth handlers consume request fields without consistently validating their types and sizes; client-side 401 handling only removes storage | Malformed requests may become server errors, and React state may still show an expired user | Validate and normalize fields server-side; synchronize invalid-session cleanup with React state | `server/controllers/authController.js`, `server/services/authService.js`, `client/src/services/api.js`, `client/src/context/AuthContext.jsx` |
+| Ball-history API validates `since` but returns every later ball | An incremental request can return an unbounded response | Add a validated, bounded page size without changing `since` ordering or meaning | `server/controllers/matchController.js`, `client/src/services/matchService.js` |
+| Cricket helpers apply score updates but accept loosely structured deliveries; simulator and scoring coverage is narrow | Invalid extra/wicket combinations and recovery/innings edge cases are not explicitly covered | Validate delivery consistency and add focused rule, simulator, and recovery tests | `server/utils/cricketRules.js`, `server/services/scoreboardService.js`, `server/services/ballSimulator.js`, `server/tests/` |
+| Dashboard polling is sequential, but requests are not abortable; an older dashboard remains in `App.jsx` | Obsolete requests can continue after unmount, and unused UI duplicates maintenance surface | Add cancellation and remove the unreferenced dashboard implementation | `client/src/pages/Dashboard.jsx`, `client/src/services/matchService.js`, `client/src/App.jsx` |
+| README and architecture summarize behavior, while tests cover only selected rules and simulator cases | Implemented behavior and unverified limitations are easy to conflate | Document the verified contracts, setup, tests, and remaining scope accurately | `README.md`, `ARCHITECTURE.md` |
+
+Baseline checks before implementation: backend tests passed (8/8), frontend production build passed, and frontend lint passed. The local `server/.env` file is ignored and untracked; its contents were not inspected.

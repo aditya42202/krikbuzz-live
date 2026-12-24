@@ -8,16 +8,25 @@ export const api = axios.create({
 
 api.interceptors.request.use(config => {
   const token = localStorage.getItem('krikbuzz-token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  const isPublicAuthRequest = /^\/api\/auth\/(login|signup)(?:\?|$)/.test(config.url || '')
+  if (token && !isPublicAuthRequest) {
+    config.headers.Authorization = `Bearer ${token}`
+    config.krikbuzzSessionToken = token
+  }
   return config
 })
 
 api.interceptors.response.use(
   response => response,
   error => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401
+      && error.config?.krikbuzzSessionToken
+      && localStorage.getItem('krikbuzz-token') === error.config.krikbuzzSessionToken) {
       localStorage.removeItem('krikbuzz-token')
       localStorage.removeItem('krikbuzz-user')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('krikbuzz:session-expired'))
+      }
     }
     return Promise.reject(error)
   },

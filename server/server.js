@@ -1,41 +1,130 @@
 import 'dotenv/config'
 import http from 'node:http'
+import mongoose from 'mongoose'
 import { createApp } from './app.js'
 import { connectDatabase } from './config/database.js'
-import { attachWebSocketServer } from './websocket/websocketServer.js'
+import { loadOutcomeWeights } from './utils/ballGenerator.js'
+import Ball from './models/Ball.js'
+import Innings from './models/Innings.js'
+import Match from './models/Match.js'
 import User from './models/User.js'
+import { initializeDemoMatch } from './services/matchService.js'
+import { provisionConfiguredAdmin, validateAdminConfiguration } from './services/adminProvisioning.js'
+import { configuredInterval, startSimulator, stopSimulator } from './services/ballSimulator.js'
+import { readOversLimit } from './services/matchService.js'
+import { attachWebSocketServer, closeWebSocketServer } from './websocket/websocketServer.js'
 
 const port = Number(process.env.PORT || 5000)
-if (!process.env.JWT_SECRET) {
-  console.error('JWT_SECRET is required.')
-  process.exit(1)
-}
 const app = createApp()
 const server = http.createServer(app)
-attachWebSocketServer(server)
+let webSocketServer
+let shuttingDown = false
+let shutdownPromise
 
-try {
-  const connected = await connectDatabase(process.env.MONGODB_URI)
-  if (!connected) console.warn('MONGODB_URI is not set; API auth database is unavailable.')
-  else if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
-    const email = process.env.ADMIN_EMAIL.trim().toLowerCase()
-    const existing = await User.findOne({ email })
-    if (!existing) {
-      await User.create({
-        name: 'Administrator',
-        email,
-        password: process.env.ADMIN_PASSWORD,
-        role: 'admin',
-      })
-      console.log('Provisioned secure admin account.')
-    } else if (existing.role !== 'admin') {
-      existing.role = 'admin'
-      await existing.save()
-      console.log('Updated configured account role to admin.')
-    }
+function validateEnvironment() {
+  if (!process.env.JWT_SECRET?.trim()) throw new Error('JWT_SECRET is required')
+  if (!process.env.MONGODB_URI?.trim()) throw new Error('MONGODB_URI is required')
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT must be an integer between 1 and 65535')
   }
-} catch (error) {
-  console.error('Database connection failed:', error.message)
+  configuredInterval()
+  loadOutcomeWeights()
+  readOversLimit()
+  validateAdminConfiguration(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
+  const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean)
+  if (!allowedOrigins.length || allowedOrigins.some(origin => {
+    try {
+      return new URL(origin).origin !== origin
+    } catch {
+      return true
+    }
+  })) {
+    throw new Error('CLIENT_URL must contain one or more valid origins')
+  }
+  if (Boolean(process.env.ADMIN_EMAIL) !== Boolean(process.env.ADMIN_PASSWORD)) {
+    throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must be configured together')
+  }
 }
 
-server.listen(port, () => console.log(`Krikbuzz Live API listening on http://localhost:${port}`))
+const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+
+async function connectWithRetry() {
+  while (!shuttingDown) {
+    try {
+      await connectDatabase(process.env.MONGODB_URI)
+      return
+    } catch {
+      console.error('MongoDB is unavailable; retrying startup in 5 seconds.')
+      await delay(5000)
+    }
+  }
+  throw new Error('Startup interrupted by shutdown')
+}
+
+async function listen() {
+  await new Promise((resolve, reject) => {
+    const onError = error => {
+      server.off('listening', onListening)
+      reject(error)
+    }
+    const onListening = () => {
+      server.off('error', onError)
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(port)
+  })
+}
+
+async function startServer() {
+  validateEnvironment()
+  await connectWithRetry()
+  if (shuttingDown) return
+
+  await Promise.all([User.init(), Match.init(), Innings.init(), Ball.init()])
+  await provisionConfiguredAdmin(User, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
+  const demoMatch = await initializeDemoMatch()
+  if (demoMatch.status === 'live') startSimulator(demoMatch.matchId)
+
+  webSocketServer = attachWebSocketServer(server)
+  await listen()
+  console.log(`Krikbuzz Live API listening on http://localhost:${port}`)
+  if (demoMatch.status === 'live') console.log('Demo match simulator is running.')
+}
+
+async function shutdown(signal) {
+  if (shutdownPromise) return shutdownPromise
+  shuttingDown = true
+  shutdownPromise = (async () => {
+    console.log(`Received ${signal}; shutting down.`)
+    stopSimulator('demo')
+    if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
+    if (server.listening) {
+      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+    await mongoose.disconnect()
+  })()
+  return shutdownPromise
+}
+
+process.once('SIGINT', () => { void shutdown('SIGINT') })
+process.once('SIGTERM', () => { void shutdown('SIGTERM') })
+
+startServer().catch(async error => {
+  const missingConfiguration = ['JWT_SECRET', 'MONGODB_URI']
+    .filter(name => !process.env[name]?.trim())
+  if (missingConfiguration.length) {
+    console.error(`Startup failed: set ${missingConfiguration.join(' and ')} in server/.env.`)
+  } else {
+    console.error('Startup failed:', error.code === 'ADMIN_BOOTSTRAP_MISMATCH' ? error.message : error.name)
+  }
+  stopSimulator('demo')
+  if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
+  if (server.listening) await new Promise(resolve => server.close(resolve))
+  await mongoose.disconnect()
+  process.exitCode = 1
+})

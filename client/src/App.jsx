@@ -1,20 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Activity, BarChart3, Bell, ChevronRight, Crown,
-  LayoutDashboard, Menu, MessageCircle, Radio, Search, Sparkles,
-  Trophy, Users, X, ArrowUpRight, Play, Clock3, Target,
-  Send, Settings, Heart, Share2
+  Activity, BarChart3, ChevronRight, Menu, Radio, Search, Sparkles,
+  Users, X, ArrowUpRight, Play, Clock3, History, Target
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { matchService } from './services/matchService.js'
 import './App.css'
-
-const navItems = [
-  { label: 'Overview', icon: LayoutDashboard },
-  { label: 'Live Matches', icon: Radio },
-  { label: 'Predictions', icon: Target },
-  { label: 'Leaderboard', icon: Trophy },
-  { label: 'Ask the Match', icon: Sparkles },
-  { label: 'Fan Community', icon: Users },
-]
 
 function Logo({ compact = false }) {
   return (
@@ -27,6 +18,44 @@ function Logo({ compact = false }) {
 
 export function Landing({ onOpenDashboard, onJoin }) {
   const [mobileNav, setMobileNav] = useState(false)
+  const [matches, setMatches] = useState([])
+  const [recentBalls, setRecentBalls] = useState([])
+  const [loadingMatches, setLoadingMatches] = useState(true)
+  const [matchError, setMatchError] = useState('')
+  const [reloadMatches, setReloadMatches] = useState(0)
+  const match = matches.find(item => item.status === 'live') || matches[0] || null
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    const load = async () => {
+      try {
+        const available = await matchService.list({ signal: controller.signal })
+        if (!active) return
+        setMatches(available)
+        const selected = available.find(item => item.status === 'live') || available[0]
+        const balls = selected
+          ? await matchService.balls(selected.matchId, Math.max(0, Number(selected.lastBallSeq || 0) - 5), { signal: controller.signal })
+          : []
+        if (active) {
+          setRecentBalls(balls)
+          setMatchError('')
+        }
+      } catch (error) {
+        if (active && error.code !== 'ERR_CANCELED') {
+          setMatchError(error.response?.data?.message || 'Match data is temporarily unavailable.')
+        }
+      } finally {
+        if (active) setLoadingMatches(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [reloadMatches])
+
   return (
     <main className="landing">
       <nav className="landing-nav" aria-label="Primary navigation">
@@ -35,8 +64,8 @@ export function Landing({ onOpenDashboard, onJoin }) {
           <a href="/">Home</a>
           <a href="#matches">Live Matches</a>
           <a href="#matches">Upcoming Matches</a>
-          <a href="#experience">Predictions</a>
-          <a href="#community">Community</a>
+          <a href="#experience">Match Insights</a>
+          <Link to="/history">Match History</Link>
         </div>
         <div className="nav-actions">
           <button className="icon-button" type="button" aria-label="Search"><Search size={18} /></button>
@@ -50,7 +79,7 @@ export function Landing({ onOpenDashboard, onJoin }) {
         <div className="hero-content">
           <div className="eyebrow"><span className="pulse-dot" /> LIVE EVERY MOMENT</div>
           <h1>CRICKET IS MORE<br /><span>THAN A GAME.</span></h1>
-          <p>Stay connected to every moment of cricket with live scores, match insights, predictions and more.</p>
+          <p>Stay connected to every delivery with live scores, player figures, innings scorecards and match history.</p>
           <div className="hero-actions">
             <a className="primary-button large" href="#matches">
               Explore Matches <ChevronRight size={18} />
@@ -60,9 +89,9 @@ export function Landing({ onOpenDashboard, onJoin }) {
             </button>
           </div>
           <div className="hero-trust" aria-label="Platform preview">
-            <span><Radio size={14} /> 0 live feeds</span>
-            <span><Activity size={14} /> Match data ready</span>
-            <span><Users size={14} /> Fan community</span>
+            <span><Radio size={14} /> {match?.status === 'live' ? 'Live match' : 'No live match'}</span>
+            <span><Activity size={14} /> {loadingMatches ? 'Loading match data' : `${matches.length} matches`}</span>
+            <span><Users size={14} /> Persisted ball feed</span>
           </div>
         </div>
 
@@ -73,69 +102,68 @@ export function Landing({ onOpenDashboard, onJoin }) {
           </div>
           <div className="preview-teams">
             <div className="team">
-              <span className="team-badge ind">IND</span>
-              <div><strong>India</strong><small>Data preview</small></div>
+              <span className="team-badge ind">{match?.battingTeam?.slice(0, 3).toUpperCase() || '—'}</span>
+              <div><strong>{match?.battingTeam || 'Match data'}</strong><small>{match?.status || (loadingMatches ? 'Loading' : 'Unavailable')}</small></div>
             </div>
             <div className="score-preview">
-              <strong>— <small>/ —</small></strong>
-              <span>Awaiting broadcast</span>
+              <strong>{match ? `${match.totalRuns}<small> / ${match.totalWickets}</small>` : '—'}</strong>
+              <span>{match ? `${match.overs} overs` : (matchError || 'No match available')}</span>
             </div>
             <div className="team right">
-              <div><strong>Australia</strong><small>Data preview</small></div>
-              <span className="team-badge aus">AUS</span>
+              <div><strong>{match?.bowlingTeam || 'Backend data'}</strong><small>{match?.venue || 'No fixture data'}</small></div>
+              <span className="team-badge aus">{match?.bowlingTeam?.slice(0, 3).toUpperCase() || '—'}</span>
             </div>
           </div>
-          <div className="preview-progress"><span /></div>
+          <div className="preview-progress"><span style={{ width: `${match ? Math.min(100, (match.legalBalls / (match.totalOvers * 6)) * 100) : 0}%` }} /></div>
           <div className="preview-meta">
-            <span><Clock3 size={14} /> Match centre</span>
-            <span><Radio size={14} /> 0 live feeds</span>
+            <span><Clock3 size={14} /> {match?.status || 'Match centre'}</span>
+            <span><Radio size={14} /> {match?.lastBallSeq || 0} persisted deliveries</span>
           </div>
         </div>
 
         <div className="floating-stat stat-one">
           <span className="stat-icon"><Activity size={16} /></span>
-          <div><small>Win probability</small><strong>Live model</strong></div>
+          <div><small>Live run rate</small><strong>{match ? Number(match.runRate || 0).toFixed(2) : '—'}</strong></div>
         </div>
         <div className="floating-stat stat-two">
-          <span className="stat-icon lime"><Users size={16} /></span>
-          <div><small>Fans online</small><strong>Community preview</strong></div>
+          <span className="stat-icon lime"><BarChart3 size={16} /></span>
+          <div><small>Available matches</small><strong>{loadingMatches ? '—' : matches.length}</strong></div>
         </div>
       </section>
 
       <section className="featured-section" id="matches">
         <div className="section-heading">
-          <div><span className="section-kicker">MATCH CENTRE</span><h2>What&apos;s coming up</h2></div>
-          <button className="text-button" type="button" onClick={onOpenDashboard}>View all matches <ArrowUpRight size={16} /></button>
+          <div><span className="section-kicker">MATCH CENTRE</span><h2>Matches from the backend</h2></div>
+          <Link className="text-button" to="/matches">View all matches <ArrowUpRight size={16} /></Link>
         </div>
-        <div className="featured-grid">
-          {[
-            ['INTERNATIONAL', 'India', 'Australia', 'Upcoming fixture', 'ind', 'aus'],
-            ['T20 LEAGUE', 'Team A', 'Team B', 'Fixture placeholder', 'team-a', 'team-b'],
-            ['DOMESTIC', 'North', 'South', 'Fixture placeholder', 'north', 'south'],
-          ].map(([format, teamA, teamB, status, a, b]) => (
-            <article className="fixture-card" key={teamA}>
-              <div className="fixture-top"><span>{format}</span><span className="placeholder-label">PLACEHOLDER</span></div>
-              <div className="fixture-teams">
-                <div><span className={`mini-badge ${a}`}>{teamA.slice(0, 3).toUpperCase()}</span><strong>{teamA}</strong></div>
-                <span className="versus">VS</span>
-                <div><span className={`mini-badge ${b}`}>{teamB.slice(0, 3).toUpperCase()}</span><strong>{teamB}</strong></div>
-              </div>
-              <div className="fixture-status"><Clock3 size={14} /> {status} <button type="button" aria-label={`Open ${teamA} vs ${teamB}`} onClick={onOpenDashboard}><ChevronRight size={17} /></button></div>
-            </article>
-          ))}
-        </div>
+        {matchError && <div className="feature-error" role="alert"><span>{matchError}</span><button type="button" onClick={() => { setLoadingMatches(true); setReloadMatches(value => value + 1) }}>Retry</button></div>}
+        {loadingMatches ? <div className="feature-skeleton">Loading match data…</div> : matches.length ? (
+          <div className="featured-grid">
+            {matches.slice(0, 3).map(item => (
+              <article className="fixture-card" key={item.matchId}>
+                <div className="fixture-top"><span>MATCH CENTRE</span><span className="placeholder-label">{item.status}</span></div>
+                <div className="fixture-teams">
+                  <div><span className="mini-badge ind">{item.battingTeam.slice(0, 3).toUpperCase()}</span><strong>{item.battingTeam}</strong></div>
+                  <span className="versus">{item.totalRuns}/{item.totalWickets}</span>
+                  <div><span className="mini-badge aus">{item.bowlingTeam.slice(0, 3).toUpperCase()}</span><strong>{item.bowlingTeam}</strong></div>
+                </div>
+                <div className="fixture-status"><Clock3 size={14} /> {item.overs} overs · {item.venue} <button type="button" aria-label={`Open ${item.title}`} onClick={onOpenDashboard}><ChevronRight size={17} /></button></div>
+              </article>
+            ))}
+          </div>
+        ) : !matchError && <div className="match-empty-state"><Radio size={22} /><strong>No matches available</strong><p>The match centre will show records as soon as the backend has them.</p></div>}
       </section>
 
       <section className="experience-section" id="experience">
         <div className="experience-copy">
           <span className="section-kicker">LIVE EXPERIENCE</span>
           <h2>The game, <span>deeper.</span></h2>
-          <p>One calm, connected view for every moment—from the next over to the match-winning decision.</p>
+          <p>One connected view for verified match data—from individual deliveries to complete innings history.</p>
           <div className="feature-list">
             {[
-              [Activity, 'Ball-by-ball intelligence', 'Contextual insights delivered as the game unfolds'],
-              [Sparkles, 'AI match commentary', 'A clear narrative for every turning point'],
-              [BarChart3, 'Live predictions', 'Transparent probability updates, never guesswork'],
+              [Activity, 'Persisted ball-by-ball', 'Follow the actual delivery sequence and outcomes'],
+              [BarChart3, 'Complete scorecards', 'Player figures calculated from saved balls'],
+              [History, 'Match history', 'Review completed demo cycles and historical innings'],
             ].map(([Icon, title, text]) => (
               <div className="feature-item" key={title}><span><Icon size={20} /></span><div><strong>{title}</strong><p>{text}</p></div></div>
             ))}
@@ -144,24 +172,24 @@ export function Landing({ onOpenDashboard, onJoin }) {
         <div className="experience-preview">
           <div className="preview-window-bar"><span /><span /><span /><b>Match Intelligence</b></div>
           <div className="preview-score">
-            <div><span className="mini-badge ind">IND</span><strong>India</strong></div>
-            <div className="preview-score-main"><small>Score preview</small><strong>— / —</strong><span>— overs</span></div>
-            <div><strong>Australia</strong><span className="mini-badge aus">AUS</span></div>
+            <div><span className="mini-badge ind">{match?.battingTeam?.slice(0, 3).toUpperCase() || '—'}</span><strong>{match?.battingTeam || 'No match'}</strong></div>
+            <div className="preview-score-main"><small>Persisted score</small><strong>{match ? `${match.totalRuns} / ${match.totalWickets}` : '—'}</strong><span>{match ? `${match.overs} overs` : 'Match not available'}</span></div>
+            <div><strong>{match?.bowlingTeam || '—'}</strong><span className="mini-badge aus">{match?.bowlingTeam?.slice(0, 3).toUpperCase() || '—'}</span></div>
           </div>
           <div className="ball-timeline">
-            {[1,2,3,4,5,6].map((n) => <span key={n} className={n === 6 ? 'active' : ''}>{n}</span>)}
+            {recentBalls.length ? recentBalls.map(ball => <span key={ball.seq} className={ball.wicket ? 'active' : ''}>{ball.wicket ? 'W' : ball.totalRuns}</span>) : <span className="timeline-empty">Saved deliveries will appear here</span>}
           </div>
-          <div className="ai-comment"><Sparkles size={16} /><div><small>AI COMMENTARY</small><p>Waiting for match data to begin the live analysis.</p></div></div>
+          <div className="ai-comment"><Sparkles size={16} /><div><small>LAST SAVED DELIVERY</small><p>{recentBalls[recentBalls.length - 1]?.commentary || 'No delivery has been persisted yet.'}</p></div></div>
         </div>
       </section>
 
       <section className="community-section" id="community">
         <div className="community-card">
-          <div className="community-copy"><span className="section-kicker">GLOBAL FAN COMMUNITY</span><h2>One match.<br />Millions of voices.</h2><p>Connect with cricket fans around the world in a focused, respectful match-day community.</p><button className="primary-button" type="button" onClick={onOpenDashboard}>Join the community <ChevronRight size={17} /></button></div>
+          <div className="community-copy"><span className="section-kicker">MATCH RECORDS</span><h2>Every innings.<br />Kept in history.</h2><p>Review completed matches with innings totals, player scorecards, over summaries and persisted delivery outcomes.</p><Link className="primary-button" to="/history">Browse match history <ChevronRight size={17} /></Link></div>
           <div className="community-visual">
-            {['AJ','RM','SK','NP','LK','DV'].map((initials, i) => <span className={`avatar avatar-${i}`} key={initials}>{initials}</span>)}
-            <div className="chat-bubble one"><span className="bubble-avatar">JD</span><div><strong>J. Davis</strong><p>The atmosphere here is unreal.</p></div></div>
-            <div className="chat-bubble two"><span className="bubble-avatar lime-avatar">MK</span><div><strong>M. Khan</strong><p>That was a huge moment.</p></div></div>
+            <div className="landing-data-stat"><History size={22} /><strong>{matches.length}</strong><span>match records</span></div>
+            <div className="landing-data-stat"><Target size={22} /><strong>{match?.lastBallSeq ?? 0}</strong><span>saved deliveries in selected match</span></div>
+            <div className="landing-data-stat"><Activity size={22} /><strong>{match?.status || '—'}</strong><span>selected match status</span></div>
           </div>
         </div>
       </section>
@@ -169,105 +197,8 @@ export function Landing({ onOpenDashboard, onJoin }) {
       <footer className="footer">
         <Logo />
         <p>© 2026 Krikbuzz Live. Built for the love of cricket.</p>
-        <div><a href="#matches">Matches</a><a href="#experience">Features</a><a href="#community">Community</a></div>
+        <div><a href="#matches">Matches</a><a href="#experience">Features</a><Link to="/history">History</Link></div>
       </footer>
     </main>
   )
-}
-
-function Dashboard({ onClose }) {
-  const [active, setActive] = useState('Overview')
-  const [mobileNav, setMobileNav] = useState(false)
-  const [liked, setLiked] = useState(false)
-
-  return (
-    <main className="dashboard">
-      <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
-        <div className="sidebar-head"><Logo /><button className="sidebar-close" type="button" onClick={() => setMobileNav(false)} aria-label="Close menu"><X size={18} /></button></div>
-        <nav aria-label="Dashboard navigation">
-          {navItems.map(({ label, icon: Icon }) => (
-            <button className={active === label ? 'active' : ''} type="button" key={label} onClick={() => { setActive(label); setMobileNav(false) }}>
-              <Icon size={19} /><span>{label}</span>{label === 'Live Matches' && <b className="nav-count">0</b>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-profile">
-          <span className="profile-avatar">AP</span><div><strong>Alex Parker</strong><small>Free account</small></div>
-          <button type="button" aria-label="Profile settings"><Settings size={17} /></button>
-        </div>
-      </aside>
-      {mobileNav && <button className="sidebar-backdrop" type="button" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-
-      <section className="dashboard-main">
-        <header className="dashboard-header">
-          <button className="mobile-menu" type="button" aria-label="Open menu" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
-          <div className="welcome"><small>MONDAY, DECEMBER 22</small><h1>Welcome back, Alex</h1></div>
-          <div className="header-actions">
-            <button className="icon-button" type="button" aria-label="Search"><Search size={18} /></button>
-            <button className="icon-button notification" type="button" aria-label="Notifications"><Bell size={18} /><span /></button>
-            <button className="header-profile" type="button" onClick={onClose}><span>AP</span><ChevronRight size={15} /></button>
-          </div>
-        </header>
-
-        <div className="dashboard-grid">
-          <section className="dash-card featured-match">
-            <div className="card-heading">
-              <div><span className="status-dot" /> <b>Featured match</b></div>
-              <button type="button" aria-label="Share match" onClick={() => setLiked(!liked)}>{liked ? <Heart size={16} fill="#00D99A" /> : <Share2 size={16} />}</button>
-            </div>
-            <div className="featured-scoreboard">
-              <div className="score-team"><span className="team-badge ind">IND</span><div><small>Team A</small><strong>India</strong></div></div>
-              <div className="main-score"><small>MATCH DATA</small><strong>— <em>/ —</em></strong><span>Awaiting live broadcast</span></div>
-              <div className="score-team right"><div><small>Team B</small><strong>Australia</strong></div><span className="team-badge aus">AUS</span></div>
-            </div>
-            <div className="scoreboard-footer"><span><Radio size={14} /> No live feed</span><span><Clock3 size={14} /> Fixture preview</span><button type="button">Match centre <ChevronRight size={15} /></button></div>
-          </section>
-
-          <section className="dash-card prediction-card">
-            <div className="card-heading"><div><Target size={16} /><b>Match prediction</b></div><span className="premium-badge"><Crown size={12} /> Preview</span></div>
-            <div className="probability-placeholder"><div className="probability-ring"><span>—</span><small>confidence</small></div></div>
-            <p>Prediction will appear when match data is available.</p>
-            <button className="outline-button" type="button">View model <ChevronRight size={15} /></button>
-          </section>
-
-          <section className="dash-card timeline-card">
-            <div className="card-heading"><div><Activity size={16} /><b>Ball-by-ball</b></div><span className="muted-label">PLACEHOLDER</span></div>
-            <div className="empty-timeline">
-              <div className="timeline-line" />
-              {[1,2,3,4,5].map((n) => <span key={n} className={n === 5 ? 'latest' : ''}><b>{n}</b></span>)}
-            </div>
-            <div className="timeline-empty-state"><Radio size={18} /><div><strong>Waiting for the next match</strong><p>Ball events will appear here in real time.</p></div></div>
-          </section>
-
-          <section className="dash-card ai-card">
-            <div className="card-heading"><div><Sparkles size={16} /><b>AI commentary</b></div><span className="beta-label">BETA</span></div>
-            <div className="ai-empty"><span><Sparkles size={18} /></span><p>The live commentary feed is ready. Connect a match to begin.</p></div>
-            <button className="outline-button" type="button"><Sparkles size={15} /> Ask the match</button>
-          </section>
-
-          <section className="dash-card leaderboard-card">
-            <div className="card-heading"><div><Trophy size={16} /><b>Leaderboard</b></div><button type="button" aria-label="Open leaderboard"><ChevronRight size={16} /></button></div>
-            <div className="leaderboard-list">
-              {[['1','Maya R.','12,480'],['2','Arjun K.','11,920'],['3','Nina S.','10,860']].map(([rank,name,points]) => (
-                <div key={rank}><span className={`rank rank-${rank}`}>{rank}</span><span className="leader-avatar">{name[0]}</span><strong>{name}</strong><b>{points}</b></div>
-              ))}
-            </div>
-          </section>
-
-          <section className="dash-card community-card-dash">
-            <div className="card-heading"><div><MessageCircle size={16} /><b>Fan chat</b></div><span className="muted-label">0 ONLINE</span></div>
-            <div className="chat-empty"><Users size={20} /><strong>Community preview</strong><p>Join when a live match begins.</p></div>
-            <div className="chat-input"><input aria-label="Chat message" placeholder="Write a message…" disabled /><button type="button" aria-label="Send message" disabled><Send size={15} /></button></div>
-          </section>
-        </div>
-      </section>
-    </main>
-  )
-}
-
-export default function App() {
-  const [view, setView] = useState('landing')
-  return view === 'landing'
-    ? <Landing onOpenDashboard={() => setView('dashboard')} />
-    : <Dashboard onClose={() => setView('landing')} />
 }

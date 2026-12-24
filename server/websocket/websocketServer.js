@@ -7,3 +7,12 @@ export function attachWebSocketServer(server) {
   })
   return wss
 }
+
+export async function closeWebSocketServer(wss, server) {
+  for (const socket of wss.clients) socket.terminate()
+  if (!server.listening) {
+    wss.close()
+    return
+  }
+  await new Promise(resolve => wss.close(resolve))
+}

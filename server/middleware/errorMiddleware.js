@@ -1,12 +1,22 @@
 export function errorMiddleware(error, req, res, next) {
-  console.error(error)
+  console.error('Request failed:', error?.name || 'Error')
   if (error?.code === 11000) {
-    return res.status(409).json({ message: 'Email already registered' })
+    const message = error.keyPattern?.email || error.keyValue?.email
+      ? 'Email already registered'
+      : 'A record with that unique value already exists'
+    return res.status(409).json({ message })
+  }
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Malformed JSON request body' })
+  }
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'Request body is too large' })
   }
   if (error?.name === 'ValidationError') {
     return res.status(400).json({ message: Object.values(error.errors)[0]?.message || 'Invalid request' })
   }
-  res.status(error.status || 500).json({
-    message: error.status ? error.message : 'Internal server error',
+  const status = error.status === 403 ? 403 : 500
+  res.status(status).json({
+    message: status === 403 ? 'Origin is not allowed' : 'Internal server error',
   })
 }

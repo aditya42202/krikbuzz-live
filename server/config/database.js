@@ -1,15 +1,16 @@
 import mongoose from 'mongoose'
 
-export async function connectDatabase(uri) {
-  if (!uri) return false
-  await mongoose.connect(uri)
-  console.log(`MongoDB connected: ${mongoose.connection.host}`)
+mongoose.connection.on('disconnected', () => {
+  console.warn('MongoDB disconnected')
+})
+mongoose.connection.on('error', () => {
+  console.error('MongoDB connection error')
+})
 
-  mongoose.connection.on('disconnected', () => {
-    console.warn('MongoDB disconnected')
-  })
-  mongoose.connection.on('error', error => {
-    console.error('MongoDB connection error:', error.message)
-  })
+export async function connectDatabase(uri) {
+  if (!uri) throw new Error('MONGODB_URI is required')
+  if (mongoose.connection.readyState === 1) return true
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 })
+  console.log(`MongoDB connected: ${mongoose.connection.host}`)
   return true
 }
