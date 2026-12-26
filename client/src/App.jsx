@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   Activity, ArrowDown, ArrowRight, BarChart3, CalendarClock, ChevronRight,
   Clock3, History, House, Menu, Moon, Radio, Search, Sparkles, Sun,
-  MapPin, Target, Trophy, Users, X, Zap,
+  MapPin, ShieldCheck, Target, Trophy, Users, X, Zap,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import cricketBatter from './assets/cricket-batter.svg'
@@ -347,7 +347,15 @@ export function Landing({ onOpenDashboard, onJoin }) {
         </div>
 
         <div className="cinema-hero-inner">
-          <div className="cinema-hero-copy" aria-hidden="true" />
+          <div className="cinema-hero-copy">
+            <div className="hero-live-badge"><Radio size={13} /><span /> Live cricket experience</div>
+            <h1>Every ball.<em>Every beat.</em></h1>
+            <p>Follow live matches, verified scorecards and every turning point from the first ball to the final cheer.</p>
+            <div className="hero-data-note" aria-label="Platform highlights">
+              <span><Activity size={13} /> Real-time match updates</span>
+              <span><ShieldCheck size={13} /> Persisted match data</span>
+            </div>
+          </div>
 
           <div className="hero-match-preview">
             {featuredMatch ? (
