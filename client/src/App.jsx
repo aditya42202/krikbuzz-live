@@ -324,16 +324,6 @@ export function Landing({ onOpenDashboard, onJoin }) {
                 </>
               )}
             </div>
-            <div className="hero-reference-actions" aria-label="Hero actions">
-              <a className="hero-reference-primary" href="#live-matches">
-                <span aria-hidden="true"><ArrowRight size={20} /></span>
-                Explore Matches
-              </a>
-              <Link className="hero-reference-secondary" to="/analytics">
-                <span aria-hidden="true"><BarChart3 size={21} /></span>
-                View Live Analytics
-              </Link>
-            </div>
           </div>
         </nav>
       </header>
@@ -344,6 +334,16 @@ export function Landing({ onOpenDashboard, onJoin }) {
         <div className="hero-player-wrap" aria-hidden="true">
           <img className="hero-player" src={cricketBatter} alt="" fetchPriority="high" />
           <span className="player-ground-light" />
+        </div>
+        <div className="hero-reference-actions" aria-label="Hero actions">
+          <a className="hero-reference-primary" href="#live-matches">
+            <span aria-hidden="true"><ArrowRight size={20} /></span>
+            Explore Matches
+          </a>
+          <Link className="hero-reference-secondary" to="/analytics">
+            <span aria-hidden="true"><BarChart3 size={21} /></span>
+            View Live Analytics
+          </Link>
         </div>
 
         <div className="cinema-hero-inner">
