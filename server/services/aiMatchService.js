@@ -119,9 +119,9 @@ function currentMatchFacts(match, innings, balls) {
 function questionCategory(question) {
   const value = question.toLowerCase()
   if (/\b(highest|top|leading)\b.*\b(scorer|score|runs?)\b|\bwho\b.*\bscored\b.*\bmost\b/.test(value)) return 'top_scorer'
+  if (/\brun rate\b|\brrr\b/.test(value)) return 'run_rate'
   if (/\b(current|striker|batter|batsman)\b.*\b(runs?|scored)\b/.test(value)) return 'current_batter'
   if (/\bwickets?\b|\bhow many outs\b/.test(value)) return 'wickets'
-  if (/\brun rate\b|\brrr\b/.test(value)) return 'run_rate'
   if (/\b(best|top|leading)\b.*\b(bowler|bowling)\b/.test(value)) return 'best_bowler'
   if (/\bpartnership\b/.test(value)) return 'partnership'
   if (/\b(required|need|runs required)\b.*\b(win|target|runs?)\b|\bhow many\b.*\bwin\b/.test(value)) return 'required_to_win'
@@ -159,10 +159,18 @@ export async function consumeAskRateLimit(userId, now = new Date(), model = AiRa
   ]
   let result
   try {
-    result = await model.findOneAndUpdate({ userId }, pipeline, { upsert: true, new: true })
+    result = await model.findOneAndUpdate(
+      { userId },
+      pipeline,
+      { upsert: true, updatePipeline: true, returnDocument: 'after' },
+    )
   } catch (error) {
     if (error.code !== 11000) throw error
-    result = await model.findOneAndUpdate({ userId }, pipeline, { new: true })
+    result = await model.findOneAndUpdate(
+      { userId },
+      pipeline,
+      { updatePipeline: true, returnDocument: 'after' },
+    )
   }
   if (!result) throw new Error('Unable to reserve the Ask the Match rate-limit slot')
   return result.accepted
@@ -198,6 +206,9 @@ export async function askMatchQuestion({
   const cacheKey = `${matchId}:${match.lastBallSeq || 0}:${question.trim().toLowerCase()}`
   const cached = answerCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return { status: 200, answer: cached.answer }
+  if (facts.length === 1) {
+    return { status: 200, answer: facts[0].answer }
+  }
   const response = await generate(JSON.stringify({
     question: question.trim(),
     verifiedMatchFacts: facts.map(({ id, evidence }) => ({ id, evidence })),
@@ -308,7 +319,7 @@ export async function generateInningsSummary(matchId, inningsNumber, {
       aiSummaryStatus: { $in: ['pending', null] },
     },
     { $set: { aiSummaryStatus: 'generating' } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!innings) return { status: 'not_claimed' }
 
@@ -358,7 +369,7 @@ export async function generateBallCommentary(ball, {
   const claimed = await models.Ball.findOneAndUpdate(
     { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: { $in: ['pending', null] } },
     { $set: { aiCommentaryStatus: 'generating' } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!claimed) return { status: 'not_claimed' }
 
@@ -411,7 +422,7 @@ export async function generateBallCommentary(ball, {
     const updated = await models.Ball.findOneAndUpdate(
       { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: 'generating' },
       { $set: { aiCommentary: commentary, aiCommentaryStatus: 'generated' } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (updated) {
       await publish?.({

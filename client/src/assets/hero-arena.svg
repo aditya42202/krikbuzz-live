@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="800" x2="800" y1="0" y2="610" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#02091B"/>
+      <stop offset=".58" stop-color="#04152D"/>
+      <stop offset="1" stop-color="#06333B"/>
+    </linearGradient>
+    <linearGradient id="stadium" x1="800" x2="800" y1="390" y2="610" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#06182B"/>
+      <stop offset=".52" stop-color="#082B3A"/>
+      <stop offset="1" stop-color="#071724"/>
+    </linearGradient>
+    <linearGradient id="field" x1="800" x2="800" y1="510" y2="900" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#17644A"/>
+      <stop offset=".42" stop-color="#0C4B39"/>
+      <stop offset="1" stop-color="#05251F"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="0" x2="390" y1="330" y2="250" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00E6A0" stop-opacity="0"/>
+      <stop offset=".68" stop-color="#00F0B0" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#38D9D0" stop-opacity=".1"/>
+    </linearGradient>
+    <radialGradient id="skyGlow" cx="0" cy="0" r="1" gradientTransform="matrix(0 310 -720 0 800 446)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#087F91" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#087F91" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ball" cx="0" cy="0" r="1" gradientTransform="matrix(51 45 -44 50 245 274)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7FF70"/>
+      <stop offset=".58" stop-color="#00D987"/>
+      <stop offset="1" stop-color="#007E6D"/>
+    </radialGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="2" fill="#13EAC2" fill-opacity=".52"/>
+    </pattern>
+    <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1600v900H0z"/>
+  <path fill="url(#skyGlow)" d="M0 0h1600v900H0z"/>
+  <path fill="url(#dots)" opacity=".42" d="M0 0h175v155H0zM1425 0h175v155h-175z"/>
+  <path stroke="#00E6A0" stroke-opacity=".42" stroke-width="4" d="M0 112 112 0h124L86 150H0m1600 0-151-150h-90l169 173h72"/>
+  <path stroke="#11CDAE" stroke-opacity=".18" stroke-width="2" d="m0 152 156-152m-90 175L244 0m1356 162L1454 0m146 90L1500 0"/>
+
+  <path stroke="#00E6A0" stroke-linecap="round" stroke-width="32" d="M-65 371c110-94 218-137 341-140" opacity=".22" filter="url(#softGlow)"/>
+  <path stroke="url(#trail)" stroke-linecap="round" stroke-width="12" d="M-36 373c117-88 208-126 334-140"/>
+  <path stroke="#38D9D0" stroke-linecap="round" stroke-opacity=".55" stroke-width="3" d="M-32 393c113-80 207-120 324-140"/>
+  <path stroke="#00E6A0" stroke-linecap="round" stroke-opacity=".28" stroke-width="2" d="M-20 407c116-72 211-106 322-124"/>
+  <circle cx="292" cy="258" r="63" fill="#00E6A0" fill-opacity=".26" filter="url(#softGlow)"/>
+  <circle cx="292" cy="258" r="43" fill="url(#ball)" stroke="#B6FFE2" stroke-opacity=".72" stroke-width="3"/>
+  <path stroke="#D8FFF0" stroke-linecap="round" stroke-opacity=".8" stroke-width="3" d="M272 221c-16 20-20 46-9 71m35-78c-16 21-20 50-8 77m26-66c-13 18-17 42-9 65"/>
+  <path stroke="#DAFFF1" stroke-dasharray="3 7" stroke-linecap="round" stroke-width="2" d="m263 227 47 62m-55-41 41 54m-26-74 49 61"/>
+
+  <path fill="url(#stadium)" d="M0 448c203 81 475 123 800 123s597-42 800-123v214H0V448Z"/>
+  <path stroke="#1BE7D0" stroke-opacity=".5" stroke-width="3" d="M0 451c206 82 478 123 800 123s594-41 800-123"/>
+  <path stroke="#2B8EA8" stroke-opacity=".45" stroke-width="17" d="M0 478c207 68 476 103 800 103s593-35 800-103"/>
+  <path stroke="#0A2438" stroke-width="4" d="M0 497c209 63 477 95 800 95s591-32 800-95m-1600 35c210 58 479 87 800 87s590-29 800-87m-1600 34c213 53 481 79 800 79s587-26 800-79"/>
+  <path stroke="#39D8D0" stroke-opacity=".22" stroke-width="2" d="M0 517c210 60 478 90 800 90s590-30 800-90m-1600 45c213 52 481 78 800 78s587-26 800-78"/>
+  <g fill="#D9FFFF">
+    <circle cx="56" cy="439" r="5"/><circle cx="77" cy="447" r="5"/><circle cx="99" cy="455" r="5"/><circle cx="121" cy="462" r="5"/><circle cx="144" cy="469" r="4"/>
+    <circle cx="306" cy="500" r="5"/><circle cx="329" cy="507" r="5"/><circle cx="352" cy="513" r="5"/><circle cx="376" cy="519" r="4"/>
+    <circle cx="585" cy="536" r="5"/><circle cx="609" cy="540" r="5"/><circle cx="633" cy="544" r="5"/><circle cx="657" cy="548" r="4"/>
+    <circle cx="943" cy="548" r="4"/><circle cx="967" cy="544" r="5"/><circle cx="991" cy="540" r="5"/><circle cx="1015" cy="536" r="5"/>
+    <circle cx="1224" cy="519" r="4"/><circle cx="1248" cy="513" r="5"/><circle cx="1271" cy="507" r="5"/><circle cx="1294" cy="500" r="5"/>
+    <circle cx="1456" cy="469" r="4"/><circle cx="1479" cy="462" r="5"/><circle cx="1501" cy="455" r="5"/><circle cx="1523" cy="447" r="5"/>
+  </g>
+  <path fill="url(#field)" d="M0 603c214 15 477 22 800 22s586-7 800-22v297H0V603Z"/>
+  <path fill="#3DE78A" fill-opacity=".08" d="M0 611c199 13 429 20 686 23L363 900H0V611Zm1600 0c-199 13-429 20-686 23l323 266h363V611Z"/>
+  <path fill="#A4F455" fill-opacity=".1" d="M520 631h560L1258 900H342l178-269Z"/>
+  <path fill="#C5E97C" fill-opacity=".24" d="M698 628h204l115 272H583l115-272Z"/>
+  <path stroke="#B4F5A2" stroke-opacity=".55" stroke-width="3" d="m698 630-116 268m320-268 116 268"/>
+  <path stroke="#DAF7B6" stroke-opacity=".56" stroke-width="2" d="M800 630v270"/>
+  <path stroke="#B7F6B1" stroke-opacity=".68" stroke-width="3" d="M695 638h210m-194 34h178"/>
+  <path stroke="#00E6A0" stroke-opacity=".5" stroke-width="3" d="M0 606c215 17 481 26 800 26s585-9 800-26"/>
+  <path stroke="#00E6A0" stroke-opacity=".36" stroke-width="3" d="M0 863h90m1420 0h90"/>
+  <path fill="#00E6A0" fill-opacity=".13" d="m0 682 89 91v127H0V682Zm1600 0-89 91v127h89V682Z"/>
+</svg>

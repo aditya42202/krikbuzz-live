@@ -32,7 +32,7 @@ export async function applyBall(match, ball) {
     innings = await Innings.findOneAndUpdate(
       { _id: innings._id, lastProcessedSeq: { $lt: ball.seq } },
       { $set: valuesForInnings(innings, delivery) },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ) || await Innings.findById(innings._id)
   }
 
@@ -77,7 +77,7 @@ export async function applyBall(match, ball) {
           lastProcessedSeq: ball.seq,
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     )
     matchValues = {
       ...matchValues,
@@ -99,7 +99,7 @@ export async function applyBall(match, ball) {
   await Match.findOneAndUpdate(
     { matchId: match.matchId, lastBallSeq: { $lt: ball.seq } },
     { $set: matchValues },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   )
   return matchValues
 }

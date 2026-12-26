@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
+  username: { type: String, required: true, unique: true, lowercase: true, trim: true, minlength: 3, maxlength: 30, match: [/^[a-z0-9_.-]+$/, 'Username can only contain letters, numbers, dots, underscores and hyphen'] },
   email: {
     type: String,
     required: true,
@@ -14,6 +15,12 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true, select: false, minlength: 8 },
   role: { type: String, enum: ['fan', 'admin'], default: 'fan' },
   avatar: { type: String, default: '' },
+  coverPhoto: { type: String, default: '' },
+  bio: { type: String, default: '', maxlength: 500 },
+  location: { type: String, default: '', maxlength: 100 },
+  favouriteTeam: { type: String, default: '', maxlength: 100 },
+  favouritePlayer: { type: String, default: '', maxlength: 100 },
+  isProfilePublic: { type: Boolean, default: true },
   isActive: { type: Boolean, default: true },
   tokenVersion: { type: Number, min: 0, default: 0 },
   refreshTokenHash: { type: String, select: false },

@@ -11,7 +11,6 @@ import useAuth from './hooks/useAuth.js'
 import './App.css'
 import './cinematic.css'
 
-const STADIUM_IMAGE = 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?auto=format&fit=crop&w=2200&q=85'
 const COPYRIGHT_YEAR = new Date().getFullYear()
 
 function Logo() {
@@ -325,12 +324,21 @@ export function Landing({ onOpenDashboard, onJoin }) {
                 </>
               )}
             </div>
+            <div className="hero-reference-actions" aria-label="Hero actions">
+              <a className="hero-reference-primary" href="#live-matches">
+                <span aria-hidden="true"><ArrowRight size={20} /></span>
+                Explore Matches
+              </a>
+              <Link className="hero-reference-secondary" to="/analytics">
+                <span aria-hidden="true"><BarChart3 size={21} /></span>
+                View Live Analytics
+              </Link>
+            </div>
           </div>
         </nav>
       </header>
 
       <section className="cinema-hero" id="home">
-        <img className="hero-stadium-image" src={STADIUM_IMAGE} alt="" fetchPriority="high" decoding="async" />
         <div className="hero-light-orbit orbit-one" aria-hidden="true" />
         <div className="hero-light-orbit orbit-two" aria-hidden="true" />
         <div className="hero-player-wrap" aria-hidden="true">
@@ -339,17 +347,7 @@ export function Landing({ onOpenDashboard, onJoin }) {
         </div>
 
         <div className="cinema-hero-inner">
-          <div className="cinema-hero-copy">
-            <div className="hero-live-badge"><span /><Radio size={13} /> LIVE EVERY MOMENT</div>
-            <h1>CRICKET IS MORE<br /><em>THAN A GAME.</em></h1>
-            <p>Stay connected to every delivery with live scores, player figures, innings scorecards and match history.</p>
-            <div className="cinema-hero-actions">
-              <a className="hero-primary-cta" href="#live-matches">Explore Matches <ArrowRight size={17} /></a>
-              <button className="hero-secondary-cta" type="button" onClick={goToJoin}>
-                <span><Users size={15} /></span>{user ? 'Open Dashboard' : 'Join Krikbuzz'}
-              </button>
-            </div>
-          </div>
+          <div className="cinema-hero-copy" aria-hidden="true" />
 
           <div className="hero-match-preview">
             {featuredMatch ? (

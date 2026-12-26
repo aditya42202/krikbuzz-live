@@ -18,6 +18,11 @@ vi.mock('../services/matchService.js', () => ({ matchService: matchServiceMock }
 vi.mock('../hooks/useAuth.js', () => ({
   default: () => ({ user: { name: 'Fan' }, logout: vi.fn() }),
 }))
+vi.mock('../components/layout/MatchDayFour.jsx', () => ({
+  default: ({ matchId, initialTab }) => (
+    <section data-testid="dashboard-fan-features" data-match-id={matchId} data-initial-tab={initialTab} />
+  ),
+}))
 
 const sockets = []
 
@@ -89,6 +94,11 @@ afterEach(() => {
 it('updates the displayed score and feed from WebSocket events without duplicates', async () => {
   render(<MemoryRouter><Dashboard /></MemoryRouter>)
 
+  await waitFor(() => {
+    const fanFeatures = screen.getByTestId('dashboard-fan-features')
+    expect(fanFeatures.getAttribute('data-match-id')).toBe('demo')
+    expect(fanFeatures.getAttribute('data-initial-tab')).toBe('chat')
+  })
   await waitFor(() => expect(sockets).toHaveLength(1))
   expect(screen.getByText('CONNECTING')).toBeTruthy()
   act(() => sockets[0].open())

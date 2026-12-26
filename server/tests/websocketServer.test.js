@@ -50,7 +50,7 @@ async function createHarness(options = {}) {
     findBalls: store.findBalls.bind(store),
     allowedOrigins: ['http://localhost:5173'],
     heartbeatIntervalMs: 60000,
-    logger: { error() {} },
+    logger: { error() {}, warn() {} },
     ...options,
   })
   return {
@@ -210,6 +210,33 @@ test('broadcasts auxiliary match events without changing ball sequence handling'
     assert.throws(() => harness.wss.publishMatchEvent({ type: 'ball', matchId: 'demo' }), /supported match events/)
   } finally {
     clients.forEach(client => client.socket.terminate())
+    await harness.close()
+  }
+})
+
+test('a failed WebSocket send removes the client once and suppresses duplicate callback errors', async () => {
+  const warnings = []
+  const harness = await createHarness({
+    logger: { error() {}, warn(message) { warnings.push(message) } },
+  })
+  let client
+  try {
+    client = await connect(`${harness.url}?matchId=demo&since=0`)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const [serverSocket] = harness.wss.clients
+    serverSocket.send = (_data, callback) => {
+      setImmediate(() => callback(new Error('simulated socket closure')))
+    }
+
+    harness.wss.publishMatchEvent({ type: 'chat', matchId: 'demo', message: { id: 'm1' } })
+    harness.wss.publishMatchEvent({ type: 'chat', matchId: 'demo', message: { id: 'm2' } })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    assert.equal(warnings.length, 1)
+    assert.equal(harness.wss.getMetrics().failedConnections, 1)
+    assert.deepEqual(harness.wss.getActiveConnections(), {})
+  } finally {
+    client?.socket.terminate()
     await harness.close()
   }
 })

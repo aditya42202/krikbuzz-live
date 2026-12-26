@@ -49,7 +49,21 @@ function expiresAt() {
 }
 
 function publicUser(user) {
-  return { id: user._id.toString(), name: user.name, email: user.email, role: user.role }
+  const publicData = {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+  }
+  if (user.username && typeof user._id !== 'string') publicData.username = user.username
+  if (user.avatar !== undefined) publicData.avatar = user.avatar || ''
+  if (user.coverPhoto !== undefined) publicData.coverPhoto = user.coverPhoto || ''
+  if (user.bio !== undefined) publicData.bio = user.bio || ''
+  if (user.location !== undefined) publicData.location = user.location || ''
+  if (user.favouriteTeam !== undefined) publicData.favouriteTeam = user.favouriteTeam || ''
+  if (user.favouritePlayer !== undefined) publicData.favouritePlayer = user.favouritePlayer || ''
+  if (user.isProfilePublic !== undefined) publicData.isProfilePublic = user.isProfilePublic !== false
+  return publicData
 }
 
 export function validateSignupInput(body = {}) {
@@ -78,10 +92,24 @@ export async function signup(req, res, next) {
     const { name, email, password } = input
     const existing = await User.findOne({ email })
     if (existing) return res.status(409).json({ message: 'Email already registered' })
+    const usernameBase = name
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9_.-]+/g, '.')
+      .replace(/^[.-]+|[.-]+$/g, '')
+      .slice(0, 30)
+    const username = usernameBase.length >= 3 ? usernameBase : `fan${Date.now().toString().slice(-8)}`
+    let uniqueUsername = username
+    let suffix = 1
+    while (await User.findOne({ username: uniqueUsername })) {
+      const suffixText = `-${suffix++}`
+      uniqueUsername = `${username.slice(0, Math.max(3, 30 - suffixText.length))}${suffixText}`
+    }
 
     const refreshToken = createRefreshToken()
     const user = await User.create({
       name,
+      username: uniqueUsername,
       email,
       password,
       role: 'fan',
@@ -114,7 +142,7 @@ export async function login(req, res, next) {
     const refreshedUser = await User.findOneAndUpdate(
       { _id: user._id, isActive: true, ...tokenVersionFilter },
       { $set: { refreshTokenHash: tokenHash, refreshTokenExpiresAt: refreshExpiresAt } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     )
     if (!refreshedUser) {
       clearRefreshCookie(res)
@@ -156,7 +184,7 @@ export async function refresh(req, res, next) {
         isActive: true,
       },
       { $set: { refreshTokenHash: nextHash, refreshTokenExpiresAt: nextExpiresAt } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     )
     if (!rotatedUser) {
       return res.status(401).json({ message: 'Invalid or expired session' })

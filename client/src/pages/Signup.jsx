@@ -36,7 +36,7 @@ export default function Signup() {
   return (
     <main className="auth-page">
       <Link className="auth-brand" to="/" aria-label="Krikbuzz Live home"><span className="logo-mark"><span /></span><b>Krikbuzz Live</b></Link>
-      <aside className="auth-visual" aria-label="Cricket stadium">
+      <aside className="auth-visual" aria-label="Krikbuzz introduction">
         <div className="auth-visual-copy">
           <span>JOIN THE FAN NETWORK</span>
           <h2>Cricket feels<br />better together.</h2>

@@ -9,6 +9,7 @@ import Scorecard from '../pages/Scorecard.jsx'
 import Analytics from '../pages/Analytics.jsx'
 import MatchHistory from '../pages/MatchHistory.jsx'
 import AdminPanel from '../pages/AdminPanel.jsx'
+import Notifications from '../pages/Notifications.jsx'
 import ProtectedRoute from './ProtectedRoute.jsx'
 import AdminRoute from './AdminRoute.jsx'
 
@@ -26,6 +27,8 @@ export default function AppRoutes() {
       <Route path="/matches/:id/scorecard" element={<Scorecard />} />
       <Route path="/history" element={<MatchHistory />} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+      <Route path="/profile/:username" element={<Profile />} />
+      <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute><AdminRoute><AdminPanel /></AdminRoute></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

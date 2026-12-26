@@ -74,11 +74,69 @@ export async function initializeDemoMatch() {
         lastBallSeq: 0,
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
   )
 
   await ensureCurrentInnings(match)
   return match
+}
+
+export const ADDITIONAL_LIVE_MATCHES = Object.freeze([
+  Object.freeze({
+    matchId: 'india-england-live',
+    title: 'India vs England',
+    teamA: 'India',
+    teamB: 'England',
+    venue: 'Wankhede Stadium',
+  }),
+  Object.freeze({
+    matchId: 'australia-south-africa-live',
+    title: 'Australia vs South Africa',
+    teamA: 'Australia',
+    teamB: 'South Africa',
+    venue: 'Melbourne Cricket Ground',
+  }),
+  Object.freeze({
+    matchId: 'new-zealand-pakistan-live',
+    title: 'New Zealand vs Pakistan',
+    teamA: 'New Zealand',
+    teamB: 'Pakistan',
+    venue: 'Eden Park',
+  }),
+])
+
+export async function initializeAdditionalMatches() {
+  const matches = []
+  for (const fixture of ADDITIONAL_LIVE_MATCHES) {
+    const match = await Match.findOneAndUpdate(
+      { matchId: fixture.matchId },
+      {
+        $setOnInsert: {
+          ...fixture,
+          status: 'live',
+          currentInnings: 1,
+          currentOver: 0,
+          currentBall: 0,
+          totalRuns: 0,
+          totalWickets: 0,
+          totalOvers: readOversLimit(),
+          battingTeam: fixture.teamA,
+          bowlingTeam: fixture.teamB,
+          tossWinner: fixture.teamA,
+          tossDecision: 'bat',
+          legalBalls: 0,
+          overs: '0.0',
+          runRate: 0,
+          extras: 0,
+          lastBallSeq: 0,
+        },
+      },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+    )
+    await ensureCurrentInnings(match)
+    matches.push(match)
+  }
+  return matches
 }
 
 export async function createDemoCycle(sourceMatch) {
@@ -133,7 +191,7 @@ export async function ensureCurrentInnings(match) {
   return Innings.findOneAndUpdate(
     { matchId: match.matchId, inningsNumber: match.currentInnings },
     { $setOnInsert: initialInnings(match, match.currentInnings, match.lastBallSeq, targetRuns) },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
   )
 }
 

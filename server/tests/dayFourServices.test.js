@@ -9,6 +9,15 @@ import {
 } from '../services/predictionService.js'
 import { consumeRateLimit, createChatMessage, validateChatText } from '../services/chatService.js'
 import { moderateMessage } from '../services/moderationService.js'
+import { ADDITIONAL_LIVE_MATCHES } from '../services/matchService.js'
+
+test('adds three unique additional live match fixtures', () => {
+  assert.equal(ADDITIONAL_LIVE_MATCHES.length, 3)
+  assert.equal(new Set(ADDITIONAL_LIVE_MATCHES.map(match => match.matchId)).size, 3)
+  assert.equal(ADDITIONAL_LIVE_MATCHES.every(match =>
+    match.matchId && match.title && match.teamA && match.teamB && match.venue),
+  true)
+})
 
 test('maps actual over totals to the prediction buckets', () => {
   assert.equal(bucketForRuns(0), '0-5')
@@ -148,7 +157,19 @@ test('leaderboard uses a stable tie break and returns only projected public fan 
   }
   const result = await getLeaderboard({ matchId: 'demo', limit: 1, offset: 2, userId: 'fan', models })
   assert.deepEqual(result.leaderboard, [{ rank: 3, userId: 'fan', name: 'Fan', points: 10 }])
-  assert.equal(pipeline.some(stage => stage.$setWindowFields?.sortBy?.points === -1 && stage.$setWindowFields?.sortBy?._id === 1), true)
+  assert.deepEqual(
+    pipeline.find(stage => stage.$setWindowFields)?.$setWindowFields.sortBy,
+    { rankSortKey: 1 },
+  )
+  assert.deepEqual(
+    pipeline.find(stage => stage.$set?.rankSortKey)?.$set.rankSortKey,
+    {
+      points: { $multiply: ['$points', -1] },
+      exactPredictions: { $multiply: ['$exactPredictions', -1] },
+      correctPredictions: { $multiply: ['$correctPredictions', -1] },
+      userId: '$_id',
+    },
+  )
   assert.equal(pipeline.some(stage => stage.$lookup?.pipeline?.some(item => item.$project?.email)), false)
   assert.equal(pipeline.at(-1).$facet.currentUser.some(stage => stage.$match?.userId === 'fan'), true)
 })
@@ -161,8 +182,10 @@ test('validates chat text length and whitespace-only messages', () => {
 
 test('enforces a persistent rolling five-message window', async () => {
   const state = new Map()
+  let updateOptions
   const model = {
-    async findOneAndUpdate({ userId }, pipeline) {
+    async findOneAndUpdate({ userId }, pipeline, options) {
+      updateOptions = options
       const current = state.get(userId) || []
       const cutoff = pipeline[0].$set.timestamps.$filter.cond.$gt[1]
       const recent = current.filter(timestamp => timestamp > cutoff)
@@ -179,6 +202,8 @@ test('enforces a persistent rolling five-message window', async () => {
   }
   assert.equal(await consumeRateLimit('fan1', new Date(start.getTime() + 1000), model), false)
   assert.equal(await consumeRateLimit('fan1', new Date(start.getTime() + 10001), model), true)
+  assert.equal(updateOptions.updatePipeline, true)
+  assert.equal(updateOptions.returnDocument, 'after')
 })
 
 function chatModels() {

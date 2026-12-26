@@ -34,7 +34,7 @@ export default function Login() {
   return (
     <main className="auth-page">
       <Link className="auth-brand" to="/" aria-label="Krikbuzz Live home"><span className="logo-mark"><span /></span><b>Krikbuzz Live</b></Link>
-      <aside className="auth-visual" aria-label="Cricket stadium">
+      <aside className="auth-visual" aria-label="Krikbuzz introduction">
         <div className="auth-visual-copy">
           <span>THE MATCHDAY NETWORK</span>
           <h2>Every ball.<br />Every fan.<br />Connected.</h2>

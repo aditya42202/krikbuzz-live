@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../hooks/useAuth.js'
 import useMatchWebSocket, { MATCH_CONNECTION_STATES } from '../hooks/useMatchWebSocket.js'
 import { matchService } from '../services/matchService.js'
+import MatchDayFour from '../components/layout/MatchDayFour.jsx'
 
 const navItems = [['Dashboard', LayoutDashboard]]
 
@@ -619,6 +620,7 @@ export default function Dashboard() {
               </section>
             </section>
           </div>
+          {match && <MatchDayFour matchId={match.matchId} initialTab="chat" />}
         </div>
       </section>
     </main>

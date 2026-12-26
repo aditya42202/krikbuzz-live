@@ -95,6 +95,13 @@ describe('MatchDayFour', () => {
     expect(await screen.findByText('Great over!')).toBeTruthy()
   })
 
+  it('opens the fan chat tab when requested by the dashboard', async () => {
+    render(<MatchDayFour matchId="demo" initialTab="chat" />)
+    expect(screen.getByRole('tab', { name: 'Fan chat' }).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByLabelText('Write a match chat message')).toBeTruthy()
+    expect(mocks.chat).toHaveBeenCalledWith('demo', { limit: 50 })
+  })
+
   it('shows saved AI commentary and submits an authenticated match question', async () => {
     render(<MatchDayFour matchId="demo" />)
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Match AI' })) })

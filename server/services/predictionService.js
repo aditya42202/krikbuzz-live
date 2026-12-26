@@ -136,8 +136,18 @@ export async function getLeaderboard({
     },
     { $unwind: '$user' },
     {
+      $set: {
+        rankSortKey: {
+          points: { $multiply: ['$points', -1] },
+          exactPredictions: { $multiply: ['$exactPredictions', -1] },
+          correctPredictions: { $multiply: ['$correctPredictions', -1] },
+          userId: '$_id',
+        },
+      },
+    },
+    {
       $setWindowFields: {
-        sortBy: { points: -1, exactPredictions: -1, correctPredictions: -1, _id: 1 },
+        sortBy: { rankSortKey: 1 },
         output: { rank: { $documentNumber: {} } },
       },
     },
@@ -200,7 +210,7 @@ export async function scoreCompletedOver({
     const updated = await models.Prediction.findOneAndUpdate(
       { _id: prediction._id, status: 'locked' },
       { $set: { status: 'scored', actualRuns, points, scoredAt: new Date() } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).lean()
     if (updated) scored = true
   }

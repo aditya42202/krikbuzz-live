@@ -13,12 +13,17 @@ function createServiceError(message, status = 503) {
 function readConfig() {
   const apiKey = (process.env.GEMINI_API_KEY || process.env.CHAT_MODERATION_API_KEY || '').trim()
   const model = (process.env.GEMINI_MODEL || process.env.CHAT_MODERATION_MODEL || 'gemini-2.5-flash').trim()
+  const compatibilityUrl = (process.env.CHAT_MODERATION_URL || '').trim().replace(/\/+$/, '')
   if (!apiKey) throw createServiceError('Gemini AI is not configured')
   if ((process.env.AI_PROVIDER || 'gemini').trim().toLowerCase() !== 'gemini') {
     throw createServiceError('Only the Gemini AI provider is supported')
   }
   if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) throw createServiceError('GEMINI_MODEL is invalid')
-  return { apiKey, model }
+  return {
+    apiKey,
+    model,
+    compatibilityUrl: process.env.GEMINI_API_KEY?.trim() ? '' : compatibilityUrl,
+  }
 }
 
 function dailyLimit() {
@@ -40,7 +45,7 @@ async function reserveDailyRequest(model = AiUsage) {
   const usage = await model.findOneAndUpdate(
     { day, requests: { $lt: limit } },
     { $inc: { requests: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!usage) throw createServiceError('Gemini daily request budget is exhausted', 429)
   return usage
@@ -62,8 +67,10 @@ export async function generateGeminiText(prompt, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
 } = {}) {
-  const { apiKey, model } = readConfig()
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+  const { apiKey, model, compatibilityUrl } = readConfig()
+  const endpoint = compatibilityUrl
+    ? `${compatibilityUrl}/chat/completions`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
   let response
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
@@ -71,11 +78,23 @@ export async function generateGeminiText(prompt, {
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
-        headers: {
+        headers: compatibilityUrl ? {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        } : {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify({
+          body: JSON.stringify(compatibilityUrl ? {
+            model,
+            messages: [
+              ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+              { role: 'user', content: prompt },
+            ],
+            temperature,
+            max_tokens: maxOutputTokens,
+            ...(responseMimeType ? { response_format: { type: 'json_object' } } : {}),
+          } : {
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: { temperature, maxOutputTokens, ...(responseMimeType ? { responseMimeType } : {}) },
@@ -105,10 +124,12 @@ export async function generateGeminiText(prompt, {
   if (!response?.ok) throw createServiceError('Gemini AI is temporarily unavailable')
   try {
     const result = await response.json()
-    const text = result.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || '')
-      .join('')
-      .trim()
+    const text = compatibilityUrl
+      ? result.choices?.[0]?.message?.content?.trim()
+      : result.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || '')
+        .join('')
+        .trim()
     if (!text) throw new TypeError('Gemini returned no text')
     return text
   } catch (error) {

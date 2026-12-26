@@ -22,10 +22,10 @@ function messageFromError(error) {
   return error.response?.data?.message || 'Unable to load match fan features.'
 }
 
-export default function MatchDayFour({ matchId }) {
+export default function MatchDayFour({ matchId, initialTab = 'predictions' }) {
   const { user } = useAuth()
   const isFan = user?.role === 'fan'
-  const [activeTab, setActiveTab] = useState('predictions')
+  const [activeTab, setActiveTab] = useState(initialTab)
   const [match, setMatch] = useState(null)
   const [myPredictions, setMyPredictions] = useState(null)
   const [leaderboard, setLeaderboard] = useState([])

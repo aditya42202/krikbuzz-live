@@ -2,6 +2,12 @@ import mongoose from 'mongoose'
 
 const matchSchema = new mongoose.Schema({
   matchId: { type: String, required: true, unique: true, trim: true, index: true },
+  provider: { type: String, enum: ['demo', 'official'], default: 'demo', index: true },
+  providerMatchId: { type: String, default: '', index: true },
+  providerSeriesId: { type: String, default: '' },
+  lastSyncAt: { type: Date },
+  syncStatus: { type: String, enum: ['idle', 'synced', 'failed'], default: 'idle' },
+  syncError: { type: String, default: '' },
   title: { type: String, required: true, trim: true },
   teamA: { type: String, required: true, trim: true },
   teamB: { type: String, required: true, trim: true },

@@ -135,6 +135,7 @@ Outcome weights can be overridden with the JSON `SIMULATOR_OUTCOME_WEIGHTS` envi
 ## Environment and local run
 
 Copy `server/.env.example` to `server/.env` and set `MONGODB_URI` and `JWT_SECRET`; optionally configure admin credentials and demo settings. Never commit secrets.
+Use Node.js 22.12+ or 24.x for the documented test workflow; Mongoose 9 requires Node.js 20.19 or later.
 
 From the repository root:
 
@@ -154,3 +155,15 @@ The match centre exposes prediction, leaderboard, and fan-chat tabs. Predictions
 Chat POSTs require an authenticated fan, pass text validation and a MongoDB-backed atomic sliding-window rate check, then call Gemini moderation before saving. Only approved messages are saved and broadcast. The structured response must contain a boolean `approved`; missing configuration, exhausted request budget, provider errors, timeouts, or malformed output fail closed with HTTP 503; disallowed content returns HTTP 422. AI commentary, Ask the Match, and innings-summary fact selection use the same official Gemini service and MongoDB-backed daily usage budget. Ball events are broadcast before starting detached commentary generation; generated commentary and summaries are persisted and published as later match events. Ask the Match selects from server-derived fact IDs, and returned answers are the exact corresponding backend text rather than free-form model output.
 
 The simulator and WebSocket registry are process-local; there is no distributed lock or cross-instance pub/sub, so horizontal scaling is not safe yet. Scoreboard and match checkpoints are idempotent but not committed in a multi-document transaction. The concurrent-client test asserts fan-out below one second in the local test environment; it is not a production latency or memory benchmark.
+
+### Scaling to 100,000 fans (design only)
+
+This is a proposed scale-out path, not implemented or validated:
+
+1. Put HTTPS and WebSocket upgrades behind a load balancer and run multiple stateless API/WebSocket instances. Each instance owns only its connected sockets and local backpressure limits.
+2. Move simulation to a separately managed worker with a distributed per-match lease and fencing/idempotency checks. Preserve MongoDB as the authoritative persisted ball history and sequence checkpoint.
+3. After a ball is persisted and its scoreboard checkpoint advances, publish its match event through Redis Pub/Sub. Every WebSocket instance subscribes and fans the event out only to its local clients. Pub/Sub is transient, so reconnect/replay must continue reading persisted events from MongoDB; it must not be the source of truth.
+4. Use Redis-backed shared rate limits and coordination where process-local state is insufficient. Tune MongoDB indexes, projections, cursor pagination, connection pools, and cached current-score reads based on measured query profiles; use replicas only for reads that can tolerate replication lag.
+5. Add metrics and limits for per-instance sockets, publish-to-client delay, replay lag, Redis delivery failures, MongoDB query latency, and outbound buffering. Load-test connection establishment, reconnect bursts, slow consumers, failover, and sustained event volume before setting production capacity.
+
+The local in-process WebSocket check delivered one event to 10, 50, 100, and 500 clients with no misses or duplicates. It does not exercise MongoDB, a load balancer, Redis, multiple instances, real network conditions, sustained traffic, or 100,000 concurrent connections.

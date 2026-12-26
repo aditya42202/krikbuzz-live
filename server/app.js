@@ -4,6 +4,8 @@ import authRoutes from './routes/authRoutes.js'
 import healthRoutes from './routes/healthRoutes.js'
 import matchRoutes from './routes/matchRoutes.js'
 import adminRoutes from './routes/adminRoutes.js'
+import userRoutes from './routes/userRoutes.js'
+import notificationRoutes from './routes/notificationRoutes.js'
 import { errorMiddleware } from './middleware/errorMiddleware.js'
 
 export function createApp() {
@@ -26,6 +28,8 @@ export function createApp() {
   app.use('/api/auth', authRoutes)
   app.use('/api/matches', matchRoutes)
   app.use('/api/admin', adminRoutes)
+  app.use('/api/users', userRoutes)
+  app.use('/api/notifications', notificationRoutes)
   app.use(errorMiddleware)
   return app
 }

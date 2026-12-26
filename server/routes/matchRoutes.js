@@ -22,9 +22,17 @@ import {
 import { askAboutMatch, getMatchAI } from '../controllers/aiMatchController.js'
 import { requireAuth } from '../middleware/authMiddleware.js'
 import { requireRole } from '../middleware/roleMiddleware.js'
+import { CricketDataProvider } from '../services/cricketDataProvider.js'
 
 const router = Router()
 router.get('/', getMatches)
+router.post('/sync', requireAuth, requireRole('admin'), async (req, res, next) => {
+  try {
+    const provider = new CricketDataProvider()
+    const result = await provider.sync()
+    res.json({ synced: result.count, matches: result.matches })
+  } catch (error) { next(error) }
+})
 router.get('/history', getMatchHistory)
 router.get('/:id/scorecard', getMatchScorecard)
 router.get('/:id/analytics', getMatchAnalytics)

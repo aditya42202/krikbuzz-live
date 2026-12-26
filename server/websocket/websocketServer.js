@@ -98,6 +98,14 @@ export function attachWebSocketServer(server, {
     removeSubscription(socket)
   }
 
+  function handleSendFailure(socket, subscription) {
+    if (subscription.closed) return
+    failedConnections += 1
+    logger.warn('WebSocket client disconnected before an event could be sent.')
+    removeSubscription(socket)
+    if (socket.readyState !== WebSocket.CLOSED) socket.terminate()
+  }
+
   function sendEvent(socket, subscription, event) {
     if (subscription.closed || socket.readyState !== WebSocket.OPEN) return false
     if (event.seq <= subscription.lastSentSequence) return true
@@ -109,10 +117,9 @@ export function attachWebSocketServer(server, {
     subscription.lastSentSequence = event.seq
     const sentAt = performance.now()
     socket.send(JSON.stringify(event), error => {
+      if (subscription.closed) return
       if (error) {
-        failedConnections += 1
-        logger.error(`WebSocket send failed (${error.name || 'Error'}).`)
-        socket.terminate()
+        handleSendFailure(socket, subscription)
         return
       }
       totalEventsBroadcast += 1
@@ -129,10 +136,9 @@ export function attachWebSocketServer(server, {
       return false
     }
     socket.send(JSON.stringify(event), error => {
+      if (subscription.closed) return
       if (error) {
-        failedConnections += 1
-        logger.error(`WebSocket send failed (${error.name || 'Error'}).`)
-        socket.terminate()
+        handleSendFailure(socket, subscription)
         return
       }
       totalEventsBroadcast += 1

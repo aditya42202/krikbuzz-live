@@ -46,14 +46,14 @@ export async function consumeRateLimit(userId, now = new Date(), rateLimitModel 
     result = await rateLimitModel.findOneAndUpdate(
       { userId },
       pipeline,
-      { upsert: true, new: true },
+      { upsert: true, updatePipeline: true, returnDocument: 'after' },
     )
   } catch (error) {
     if (error.code !== 11000) throw error
     result = await rateLimitModel.findOneAndUpdate(
       { userId },
       pipeline,
-      { new: true },
+      { updatePipeline: true, returnDocument: 'after' },
     )
   }
   if (!result) throw new Error('Unable to reserve the chat rate-limit slot')

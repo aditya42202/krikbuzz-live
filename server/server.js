@@ -13,7 +13,7 @@ import ChatMessage from './models/ChatMessage.js'
 import ChatRateLimit from './models/ChatRateLimit.js'
 import AiUsage from './models/AiUsage.js'
 import AiRateLimit from './models/AiRateLimit.js'
-import { initializeDemoMatch } from './services/matchService.js'
+import { initializeAdditionalMatches, initializeDemoMatch } from './services/matchService.js'
 import { provisionConfiguredAdmin, validateAdminConfiguration } from './services/adminProvisioning.js'
 import { configuredInterval, setBallBroadcastHandler, startSimulator, stopAllSimulators, stopSimulator } from './services/ballSimulator.js'
 import { readOversLimit } from './services/matchService.js'
@@ -32,6 +32,9 @@ let shutdownPromise
 function validateEnvironment() {
   if (!process.env.JWT_SECRET?.trim()) throw new Error('JWT_SECRET is required')
   if (!process.env.MONGODB_URI?.trim()) throw new Error('MONGODB_URI is required')
+  if (!process.env.GEMINI_API_KEY?.trim() && !process.env.CHAT_MODERATION_API_KEY?.trim()) {
+    console.warn('No Gemini API key is configured; chat moderation and Gemini features will be unavailable.')
+  }
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535')
   }
@@ -107,7 +110,7 @@ async function startServer() {
   setBallBroadcastHandler(async ball => {
     webSocketServer.publishPersistedBall(ball)
     void generateBallCommentary(ball, { publish: publishMatchEvent }).catch(error => {
-      console.error(`AI commentary failed for match ${ball.matchId} ball ${ball.seq} (${error.name || 'Error'}).`)
+      console.error(`AI commentary failed for match ${ball.matchId} ball ${ball.seq} (${error.name || 'Error'}, status=${error.status || 500}): ${error.message || 'Unknown failure'}`)
     })
     const overKey = `${ball.matchId}:${ball.innings}:${ball.overNumber}`
     if (!announcedOvers.has(overKey)) {
@@ -138,11 +141,18 @@ async function startServer() {
     }
   })
   const demoMatch = await initializeDemoMatch()
+  const additionalMatches = await initializeAdditionalMatches()
   if (demoMatch.status === 'live') startSimulator(demoMatch.matchId)
+  for (const match of additionalMatches) {
+    if (match.status === 'live') startSimulator(match.matchId)
+  }
 
   await listen()
   console.log(`Krikbuzz Live API listening on http://localhost:${port}`)
   if (demoMatch.status === 'live') console.log('Demo match simulator is running.')
+  if (additionalMatches.some(match => match.status === 'live')) {
+    console.log(`Started ${additionalMatches.filter(match => match.status === 'live').length} additional live match simulators.`)
+  }
 }
 
 async function shutdown(signal) {
@@ -169,7 +179,10 @@ startServer().catch(async error => {
   if (missingConfiguration.length) {
     console.error(`Startup failed: set ${missingConfiguration.join(' and ')} in server/.env.`)
   } else {
-    console.error('Startup failed:', error.code === 'ADMIN_BOOTSTRAP_MISMATCH' ? error.message : error.name)
+    const detail = error.code === 'ADMIN_BOOTSTRAP_MISMATCH'
+      ? error.message
+      : error.message || error.name || 'Unknown startup error'
+    console.error(`Startup failed: ${detail}`)
   }
   stopAllSimulators()
   if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
