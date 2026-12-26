@@ -2174,6 +2174,8 @@ body,
 
   .cinema-hero-copy h1 em {
     display: block;
+    white-space: nowrap;
+    font-size: .86em;
   }
 
   .cinema-hero-copy > p {
@@ -2287,5 +2289,104 @@ body,
   .hero-reference-primary,
   .hero-reference-secondary {
     height: 46px;
+  }
+}
+
+@media (max-width: 480px) {
+  .cinema-hero {
+    overflow: hidden;
+  }
+
+  .cinema-hero-copy {
+    z-index: 9;
+    width: min(218px, calc(100% - 28px));
+  }
+
+  .cinema-hero-copy h1 {
+    text-shadow: 0 10px 34px rgba(0, 0, 0, .68);
+  }
+
+  .cinema-hero-copy > p {
+    width: 205px;
+  }
+
+  .hero-data-note {
+    width: 205px;
+  }
+
+  .hero-player-wrap {
+    right: -38px;
+    bottom: 45px;
+    width: 168px;
+    height: 292px;
+    opacity: .48;
+  }
+
+  .hero-player {
+    right: -10px;
+    width: 168px;
+    height: 292px;
+  }
+
+  .cinema-hero-inner::after {
+    right: 4px;
+    bottom: 92px;
+    width: 62px;
+  }
+
+  .hero-reference-actions {
+    z-index: 12;
+  }
+
+  .hero-reference-primary,
+  .hero-reference-secondary {
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .28);
+  }
+
+  .platform-stats {
+    margin-top: 10px;
+  }
+
+  .platform-stat-card {
+    min-height: 68px;
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 9px 8px;
+  }
+
+  .platform-stat-card .stat-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .platform-stat-card strong {
+    font-size: 9px;
+  }
+
+  .platform-stat-card span:not(.stat-icon) {
+    font-size: 7px;
+  }
+
+  .platform-stat-card small {
+    max-width: 100%;
+    font-size: 6.5px;
+  }
+
+  .matchday-panels {
+    gap: 8px;
+  }
+
+  .matchday-panel {
+    overflow: hidden;
+    border-radius: 14px;
+  }
+
+  .cinema-match-card,
+  .matchday-panel {
+    backdrop-filter: blur(10px);
+  }
+
+  .cinema-footer {
+    margin-top: 10px;
   }
 }
