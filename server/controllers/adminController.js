@@ -4,14 +4,18 @@ import Innings from '../models/Innings.js'
 import Match from '../models/Match.js'
 import User from '../models/User.js'
 import { ballSimulator } from '../services/ballSimulator.js'
+import { getWebSocketMetrics } from '../websocket/websocketServer.js'
 
 const databaseStates = ['disconnected', 'connected', 'connecting', 'disconnecting']
 
 export async function getAdminMonitoring(req, res, next) {
   try {
-    const [totalUsers, totalMatches, totalBalls, demoMatch] = await Promise.all([
+    const [totalUsers, activeUsers, inactiveUsers, totalMatches, liveMatches, totalBalls, demoMatch] = await Promise.all([
       User.countDocuments(),
+      User.countDocuments({ isActive: true }),
+      User.countDocuments({ isActive: false }),
       Match.countDocuments(),
+      Match.countDocuments({ status: 'live' }),
       Ball.countDocuments(),
       Match.findOne({ matchId: /^demo(?:-|$)/ }).sort({ updatedAt: -1 }).lean(),
     ])
@@ -23,9 +27,10 @@ export async function getAdminMonitoring(req, res, next) {
       : [null, null]
     const readyState = mongoose.connection.readyState
     res.json({
-      statistics: { totalUsers, totalMatches, totalBalls },
+      statistics: { totalUsers, activeUsers, inactiveUsers, totalMatches, liveMatches, totalBalls },
       backend: { status: 'ok', uptimeSeconds: Math.floor(process.uptime()) },
       database: { status: databaseStates[readyState] || 'unknown', readyState },
+      websocket: getWebSocketMetrics(),
       demoMatch: demoMatch ? {
         matchId: demoMatch.matchId,
         status: demoMatch.status,
@@ -51,7 +56,27 @@ export async function listAdminUsers(req, res, next) {
     if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 500) {
       return res.status(400).json({ message: 'limit must be an integer between 1 and 500' })
     }
-    const users = await User.find()
+    const { q, role, status } = req.query
+    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) {
+      return res.status(400).json({ message: 'q must be a search string no longer than 100 characters' })
+    }
+    if (role !== undefined && !['', 'fan', 'admin'].includes(role)) {
+      return res.status(400).json({ message: 'role must be fan or admin' })
+    }
+    if (status !== undefined && !['', 'active', 'inactive'].includes(status)) {
+      return res.status(400).json({ message: 'status must be active or inactive' })
+    }
+    const filter = {}
+    if (role) filter.role = role
+    if (status) filter.isActive = status === 'active'
+    if (q?.trim()) {
+      const escapedQuery = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      filter.$or = [
+        { name: { $regex: escapedQuery, $options: 'i' } },
+        { email: { $regex: escapedQuery, $options: 'i' } },
+      ]
+    }
+    const users = await User.find(filter)
       .select('name email role isActive createdAt')
       .sort({ createdAt: -1 })
       .limit(rawLimit)

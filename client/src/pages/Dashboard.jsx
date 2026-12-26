@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowRight, Bell, ChevronLeft, ChevronRight, Clock3, Crown, LayoutDashboard, LogOut, MapPin, Menu, Moon, Radio, Search, Settings, Sun, Target, TrendingUp, Trophy, Users, X, Zap } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../hooks/useAuth.js'
+import useMatchWebSocket, { MATCH_CONNECTION_STATES } from '../hooks/useMatchWebSocket.js'
 import { matchService } from '../services/matchService.js'
 
 const navItems = [['Dashboard', LayoutDashboard]]
 
-const REFRESH_INTERVAL_MS = 2500
+const REFRESH_INTERVAL_MS = 30000
 const BALL_FEED_SIZE = 12
 
 function BallFeed({ balls }) {
@@ -63,6 +64,25 @@ function ScoreSkeleton() {
   )
 }
 
+async function loadProcessedBalls(matchId, since, through, requestConfig) {
+  const recent = []
+  let cursor = since
+  while (cursor < through) {
+    const page = await matchService.balls(matchId, cursor, requestConfig, 500)
+    const processed = page.filter(ball => ball.seq <= through)
+    for (const ball of processed) {
+      if (ball.seq !== cursor + 1) throw new Error('Persisted match feed contains a sequence gap')
+      cursor = ball.seq
+      recent.push(ball)
+      if (recent.length > BALL_FEED_SIZE) recent.shift()
+    }
+    if (!processed.length || (page.length < 500 && cursor < through)) {
+      throw new Error('Persisted match feed ended before the scoreboard sequence')
+    }
+  }
+  return { balls: recent, sequence: cursor }
+}
+
 export default function Dashboard() {
   const { user, logout } = useAuth()
   const [active, setActive] = useState('Dashboard')
@@ -73,6 +93,7 @@ export default function Dashboard() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [matches, setMatches] = useState([])
+  const [resumeSequence, setResumeSequence] = useState(0)
   const [toastMessage, setToastMessage] = useState('')
   const [scoreChanged, setScoreChanged] = useState(false)
   const [match, setMatch] = useState(null)
@@ -91,10 +112,97 @@ export default function Dashboard() {
   const matchIdRef = useRef(null)
   const lastSeqRef = useRef(0)
   const scoreRef = useRef(null)
+  const previousInningsRef = useRef(null)
   const toastTimerRef = useRef(null)
   const scoreTimerRef = useRef(null)
   const navigate = useNavigate()
   const initials = user?.name?.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'FAN'
+
+  const handleBall = ball => {
+    if (matchIdRef.current !== ball.matchId || ball.seq <= lastSeqRef.current) return
+    lastSeqRef.current = ball.seq
+    setResumeSequence(ball.seq)
+    const sameInnings = previousInningsRef.current === ball.innings
+    previousInningsRef.current = ball.innings
+    setBalls(previous => {
+      const known = new Map(previous.map(item => [item.seq, item]))
+      known.set(ball.seq, ball)
+      return [...known.values()].sort((a, b) => a.seq - b.seq).slice(-BALL_FEED_SIZE)
+    })
+    setMatch(previous => {
+      if (!previous || previous.matchId !== ball.matchId) return previous
+      const sameInnings = previous.currentInnings === ball.innings
+      const priorRuns = sameInnings ? previous.totalRuns : 0
+      const priorWickets = sameInnings ? previous.totalWickets : 0
+      const legalBalls = ball.overNumber * 6 + ball.ballNumber
+      const totalRuns = priorRuns + ball.totalRuns
+      return {
+        ...previous,
+        currentInnings: ball.innings,
+        battingTeam: sameInnings ? previous.battingTeam : previous.bowlingTeam,
+        bowlingTeam: sameInnings ? previous.bowlingTeam : previous.battingTeam,
+        totalRuns,
+        totalWickets: priorWickets + Number(ball.wicket),
+        legalBalls,
+        currentOver: Math.floor(legalBalls / 6),
+        currentBall: legalBalls % 6,
+        overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+        runRate: legalBalls ? Number((totalRuns * 6 / legalBalls).toFixed(2)) : 0,
+        lastBallSeq: ball.seq,
+      }
+    })
+    setScorecard(previous => {
+      if (!previous) return previous
+      const latestScorecardSequence = Math.max(0, ...previous.innings.flatMap(innings => (
+        innings.overs?.flatMap(over => over.deliveries.map(delivery => delivery.seq)) || []
+      )))
+      if (ball.seq <= latestScorecardSequence) return previous
+      return {
+        ...previous,
+        innings: previous.innings.map(innings => {
+          if (innings.inningsNumber !== ball.innings) return innings
+          const legalBalls = ball.overNumber * 6 + ball.ballNumber
+          return {
+            ...innings,
+            totals: {
+              ...innings.totals,
+              runs: (sameInnings ? innings.totals.runs : 0) + ball.totalRuns,
+              wickets: (sameInnings ? innings.totals.wickets : 0) + Number(ball.wicket),
+              extras: (sameInnings ? innings.totals.extras : 0) + ball.totalRuns - ball.runs,
+              legalBalls,
+              overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+            },
+          }
+        }),
+      }
+    })
+    setOvers(previous => {
+      const current = previous.find(item => item.innings === ball.innings && item.overNumber === ball.overNumber)
+      if (current?.deliveries.some(delivery => delivery.seq === ball.seq)) return previous
+      const next = {
+        innings: ball.innings,
+        overNumber: ball.overNumber,
+        runs: (current?.runs || 0) + ball.totalRuns,
+        wickets: (current?.wickets || 0) + Number(ball.wicket),
+        extras: (current?.extras || 0) + ball.totalRuns - ball.runs,
+        deliveries: [
+          ...(current?.deliveries || []),
+          { seq: ball.seq, ballNumber: ball.ballNumber, outcome: ball.commentary },
+        ],
+      }
+      return current
+        ? previous.map(item => item === current ? next : item)
+        : [...previous, next]
+    })
+    setTimeline(previous => previous.some(event => event.seq === ball.seq)
+      ? previous
+      : [...previous, { type: 'delivery', description: ball.commentary, seq: ball.seq }].slice(-100))
+    setToastMessage(ball.commentary || `Delivery ${ball.overNumber}.${ball.ballNumber} updated`)
+    window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(''), 3500)
+  }
+
+  const { connectionState } = useMatchWebSocket(match?.matchId, handleBall, resumeSequence)
 
   useEffect(() => {
     localStorage.setItem('krikbuzz-theme', theme)
@@ -153,10 +261,12 @@ export default function Dashboard() {
         if (!activeRequest) return
 
         setMatches(matches)
-        setMatch(selected)
         if (!selected) {
           matchIdRef.current = null
           lastSeqRef.current = 0
+          setResumeSequence(0)
+          previousInningsRef.current = null
+          setMatch(null)
           setBalls([])
           setPlayerStatistics(null)
           setScorecard(null)
@@ -171,13 +281,14 @@ export default function Dashboard() {
         const since = isNewMatch
           ? Math.max(0, Number(selected.lastBallSeq || 0) - BALL_FEED_SIZE)
           : lastSeqRef.current
+        if (!isNewMatch && selected.lastBallSeq < lastSeqRef.current) return
         if (isNewMatch) {
           matchIdRef.current = selected.matchId
           lastSeqRef.current = since
           setBalls([])
         }
-        const [recentBalls, nextPlayerStatistics, nextScorecard, nextOvers, nextTimeline] = await Promise.all([
-          matchService.balls(selected.matchId, since, requestConfig),
+        const [ballHistory, nextPlayerStatistics, nextScorecard, nextOvers, nextTimeline] = await Promise.all([
+          loadProcessedBalls(selected.matchId, since, selected.lastBallSeq, requestConfig),
           matchService.players(selected.matchId, requestConfig),
           matchService.scorecard(selected.matchId, requestConfig),
           matchService.overs(selected.matchId, requestConfig),
@@ -185,9 +296,17 @@ export default function Dashboard() {
         ])
         if (!activeRequest) return
 
-        const nextSeq = recentBalls.reduce((latest, ball) => Math.max(latest, ball.seq), since)
+        const { balls: recentBalls, sequence: nextSeq } = ballHistory
+        if (!isNewMatch && nextSeq < lastSeqRef.current) return
         matchIdRef.current = selected.matchId
         lastSeqRef.current = nextSeq
+        setResumeSequence(nextSeq)
+        previousInningsRef.current = selected.currentInnings
+        setMatch(current => (
+          current?.matchId === selected.matchId && selected.lastBallSeq < current.lastBallSeq
+            ? current
+            : selected
+        ))
         setBalls(previous => {
           const known = new Map((isNewMatch ? [] : previous).map(ball => [ball.seq, ball]))
           recentBalls.forEach(ball => known.set(ball.seq, ball))
@@ -375,7 +494,20 @@ export default function Dashboard() {
           <div className="dashboard-grid">
             <section className="dash-card match-centre-card" aria-labelledby="match-centre-title">
               <div className="card-heading match-card-heading">
-                <div><span className="live-indicator"><i /> LIVE</span><b id="match-centre-title">{match?.title || 'Live Match Centre'}</b></div>
+                <div>
+                  <span className={`connection-indicator is-${connectionState.toLowerCase()}`} role="status" aria-live="polite">
+                    <i />{connectionState === MATCH_CONNECTION_STATES.CONNECTED
+                      ? 'LIVE'
+                      : connectionState === MATCH_CONNECTION_STATES.CONNECTING
+                        ? 'CONNECTING'
+                        : connectionState === MATCH_CONNECTION_STATES.RECONNECTING
+                          ? 'RECONNECTING'
+                          : connectionState === MATCH_CONNECTION_STATES.ERROR
+                            ? 'CONNECTION ERROR'
+                            : 'DISCONNECTED'}
+                  </span>
+                  <b id="match-centre-title">{match?.title || 'Live Match Centre'}</b>
+                </div>
                 {match && <span className="match-venue"><MapPin size={15} />{match.venue}</span>}
                 <span className={`match-status ${match?.status === 'live' ? 'is-live' : ''}`}>{matchStatus}</span>
               </div>

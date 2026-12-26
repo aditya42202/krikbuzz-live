@@ -8,6 +8,7 @@ function createSimulatorHarness({ failApplyOnce = false, failSaveOnce = false, s
     innings: { matchId: 'demo', inningsNumber: 1, legalBalls: 0, currentStriker: 'Batter 1' },
     balls: new Map(),
     processed: [],
+    broadcasted: [],
     failApplyOnce: false,
     failSaveOnce: false,
   }
@@ -42,6 +43,10 @@ function createSimulatorHarness({ failApplyOnce = false, failSaveOnce = false, s
       state.processed.push(ball.seq)
       state.match.lastBallSeq = ball.seq
     },
+    onPersistedBall: ball => {
+      assert.equal(state.match.lastBallSeq, ball.seq)
+      state.broadcasted.push(ball.seq)
+    },
     makeBall: () => ({
       overNumber: 0,
       ballNumber: 1,
@@ -73,6 +78,7 @@ test('one simulator instance per match is enforced and balls persist in sequence
   assert.deepEqual(await deterministicHarness.simulator.tick('demo'), { status: 'ball_processed', seq: 2 })
   assert.deepEqual([...state.balls.keys()], [1, 2])
   assert.deepEqual(state.processed, [1, 2])
+  assert.deepEqual(state.broadcasted, [1, 2])
 })
 
 test('a persisted ball is retried rather than duplicated after scoreboard failure', async () => {
@@ -80,10 +86,12 @@ test('a persisted ball is retried rather than duplicated after scoreboard failur
   await assert.rejects(simulator.tick('demo'), /Temporary scoreboard storage failure/)
   assert.equal(state.balls.size, 1)
   assert.equal(state.match.lastBallSeq, 0)
+  assert.deepEqual(state.broadcasted, [])
 
   assert.deepEqual(await simulator.tick('demo'), { status: 'ball_processed', seq: 1 })
   assert.equal(state.balls.size, 1)
   assert.deepEqual(state.processed, [1])
+  assert.deepEqual(state.broadcasted, [1])
 })
 
 test('a persisted but unprocessed ball is recovered by a fresh simulator instance', async () => {
@@ -136,4 +144,13 @@ test('a started simulator stops itself when its match is already completed', asy
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(simulator.isRunning('demo'), false)
   assert.equal(state.balls.size, 0)
+})
+
+test('all match timers can be stopped during server shutdown', () => {
+  const { simulator } = createSimulatorHarness()
+  simulator.start('demo')
+  simulator.start('other')
+  simulator.stopAll()
+  assert.equal(simulator.isRunning('demo'), false)
+  assert.equal(simulator.isRunning('other'), false)
 })

@@ -13,12 +13,21 @@ export default function AdminPanel() {
   const [controlError, setControlError] = useState('')
   const [userError, setUserError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [userSearch, setUserSearch] = useState('')
+  const [userRole, setUserRole] = useState('')
+  const [userStatus, setUserStatus] = useState('')
 
   const load = useCallback(async () => {
     try {
       const [monitoring, users] = await Promise.all([
         adminService.monitoring(),
-        adminService.users(),
+        adminService.users({
+          params: {
+            q: userSearch.trim() || undefined,
+            role: userRole || undefined,
+            status: userStatus || undefined,
+          },
+        }),
       ])
       setData(monitoring)
       setAccounts(users)
@@ -28,9 +37,16 @@ export default function AdminPanel() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [userRole, userSearch, userStatus])
 
-  useEffect(() => { void Promise.resolve().then(load) }, [load])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load() }, 200)
+    const refresh = window.setInterval(() => { void load() }, 15000)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearInterval(refresh)
+    }
+  }, [load])
 
   const control = async action => {
     if (!data?.demoMatch?.matchId) return
@@ -58,12 +74,20 @@ export default function AdminPanel() {
 
   const rows = data ? [
     ['Registered users', data.statistics.totalUsers, Users],
+    ['Active users', data.statistics.activeUsers, Users],
+    ['Inactive users', data.statistics.inactiveUsers, Users],
     ['Total matches', data.statistics.totalMatches, Activity],
+    ['Live matches', data.statistics.liveMatches, Radio],
     ['Persisted balls', data.statistics.totalBalls, Activity],
     ['MongoDB', data.database.status, Database],
     ['Backend', data.backend.status, Server],
     ['Demo match', data.demoMatch?.status || 'unavailable', Activity],
     ['Simulator', data.simulator.running ? 'running' : 'stopped', Activity],
+    ['WebSocket clients', data.websocket.connectedClients, Radio],
+    ['Active match connections', Object.values(data.websocket.activeMatchConnections).reduce((sum, count) => sum + count, 0), Radio],
+    ['Events broadcast', data.websocket.totalEventsBroadcast, Activity],
+    ['Failed connections / sends', data.websocket.failedConnections, Activity],
+    ['Average send latency', `${data.websocket.averageSendLatencyMs} ms`, Activity],
     ['Last generated ball', data.lastGeneratedBall?.timestamp ? new Date(data.lastGeneratedBall.timestamp).toLocaleString() : 'No deliveries', Activity],
   ] : []
 
@@ -93,6 +117,11 @@ export default function AdminPanel() {
           <section className="feature-card admin-users">
             <div className="admin-users-heading"><div><h2>User management</h2><p>Active status changes are enforced by the authentication middleware.</p></div><span>{accounts.length} accounts shown</span></div>
             {userError && <p className="feature-error-text" role="alert">{userError}</p>}
+            <div className="admin-user-filters">
+              <label>Search users<input type="search" value={userSearch} maxLength={100} placeholder="Name or email" onChange={event => setUserSearch(event.target.value)} /></label>
+              <label>Role<select value={userRole} onChange={event => setUserRole(event.target.value)}><option value="">All roles</option><option value="fan">Fan</option><option value="admin">Admin</option></select></label>
+              <label>Status<select value={userStatus} onChange={event => setUserStatus(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
+            </div>
             <div className="feature-table-wrap">
               <table>
                 <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Action</th></tr></thead>

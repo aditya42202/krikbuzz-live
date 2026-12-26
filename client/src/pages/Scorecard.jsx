@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import FeaturePage from '../components/layout/FeaturePage.jsx'
+import MatchDayFour from '../components/layout/MatchDayFour.jsx'
 import { matchService } from '../services/matchService.js'
 
 function InningsTables({ innings }) {
@@ -102,6 +103,7 @@ export default function Scorecard() {
         <>
           <div className="feature-card scorecard-match-heading"><span className={`feature-status ${scorecard.status}`}>{scorecard.status}</span><h2>{scorecard.title}</h2></div>
           {scorecard.innings.map(innings => <InningsTables key={innings.inningsNumber} innings={innings} />)}
+          <MatchDayFour key={scorecard.matchId || selectedId || id} matchId={scorecard.matchId || selectedId || id} />
         </>
       ) : !error && <div className="feature-empty"><strong>No scorecard data</strong><p>Select a match with saved ball records to view its scorecard.</p><button type="button" onClick={retry}><RefreshCw size={15} /> Retry</button></div>}
     </FeaturePage>

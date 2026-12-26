@@ -1,8 +1,8 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a React and Express cricket match centre. Day 1 provides the public landing page, fan signup and login, JWT sessions, MongoDB user persistence, protected routes, and administrator role authorization. Day 2 adds persisted match/innings/ball data, an automatically running demo match simulator, scoring APIs, and a polled live scoreboard.
+Krikbuzz Live is a React and Express cricket match centre. Day 1 provides fan signup and login, JWT sessions, protected routes, and administrator authorization. Day 2 adds persisted match/innings/ball data, a demo simulator, scoring APIs, and the live scoreboard. Day 3 adds native `ws` match subscriptions, persisted-ball broadcasts, ordered replay on reconnect, and dashboard connection status.
 
-The existing `/ws` endpoint remains a connection-only foundation. Ball broadcasting, predictions, chat, leaderboards, and AI features are intentionally not implemented in Day 2.
+Day 4 adds over predictions, prediction scoring, a match leaderboard, and moderated fan chat. Day 5 AI commentary and Ask the Match are not included.
 
 ## Technology
 
@@ -32,7 +32,7 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 | `NODE_ENV` | — | Runtime environment |
 | `MONGODB_URI` | — | MongoDB connection string |
 | `JWT_SECRET` | — | Required signing secret |
-| `JWT_EXPIRES_IN` | `1d` | Access token lifetime |
+| `JWT_EXPIRES_IN` | `15m` | Access token lifetime |
 | `CLIENT_URL` | `http://localhost:5173` | Explicit allowed browser origin(s), comma-separated when needed |
 | `ADMIN_EMAIL` | — | Optional startup-provisioned administrator email; configure with `ADMIN_PASSWORD` |
 | `ADMIN_PASSWORD` | — | Optional administrator password, 8–72 UTF-8 bytes; an existing fan is promoted only after this password matches |
@@ -42,6 +42,11 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 | `DEMO_TEAM_A` | `India` | Demo match team A |
 | `DEMO_TEAM_B` | `Australia` | Demo match team B |
 | `DEMO_VENUE` | `Krikbuzz Demo Ground` | Demo match venue |
+| `CHAT_MODERATION_URL` | — | OpenAI-compatible chat-completions base URL used by server-side moderation |
+| `CHAT_MODERATION_API_KEY` | — | Provider API key; never sent to the browser |
+| `CHAT_MODERATION_MODEL` | `gemini-2.5-flash` | Moderation model supported by the configured endpoint |
+
+For Google Gemini's OpenAI-compatible endpoint, use `https://generativelanguage.googleapis.com/v1beta/openai` as `CHAT_MODERATION_URL`. Configure its API key and a supported model on the server. Moderation is fail-closed: missing configuration, provider errors, timeouts, or malformed responses prevent messages from being saved and return HTTP 503. Rejected messages return HTTP 422 and are neither stored nor broadcast.
 
 Example weights override:
 
@@ -75,29 +80,83 @@ The API listens at `http://localhost:5000`; Vite serves the frontend at `http://
 | GET | `/api/health` | Public | Returns backend uptime and MongoDB connection status |
 | POST | `/api/auth/signup` | Public | Create a FAN account |
 | POST | `/api/auth/login` | Public | Authenticate and receive a JWT |
-| POST | `/api/auth/logout` | Bearer token | Clear the current client session (JWTs are otherwise stateless until expiry) |
+| POST | `/api/auth/refresh` | HttpOnly refresh cookie | Rotate the refresh token and issue a new access token |
+| POST | `/api/auth/logout` | Bearer token | Revoke refresh token and invalidate issued access tokens |
 | GET | `/api/auth/me` | Bearer token | Restore or retrieve the authenticated user |
 | GET | `/api/matches` | Public | Return available matches and current score data |
 | GET | `/api/matches/:id/balls?since=<seq>&limit=<n>` | Public | Return persisted balls with greater sequence numbers, ascending; `limit` defaults to 100 and is capped at 500 |
 | GET | `/api/matches/:id/scorecard` | Public | Build innings batting/bowling tables and totals from persisted balls |
+| GET | `/api/matches/:id/analytics` | Public | Build Manhattan, innings worm, partnership, fall-of-wickets, and run-rate data from persisted balls |
 | GET | `/api/matches/:id/players` | Public | Return current batter, bowler, partnership, target, and required-rate data |
 | GET | `/api/matches/:id/overs` | Public | Return persisted delivery summaries grouped by innings and over |
 | GET | `/api/matches/:id/timeline` | Public | Return chronological boundary, wicket, over, innings, and match events |
 | GET | `/api/matches/history` | Public | Return completed matches and innings summaries without replacing historical records |
+| POST | `/api/matches/:id/predictions` | Fan | Submit one prediction (`innings`, zero-based `over`, `bucket`: `0-5`, `6-10`, or `11+`) before the over starts |
+| GET | `/api/matches/:id/predictions` | Fan | Return the authenticated fan's match prediction history |
+| GET | `/api/matches/:id/predictions/me` | Fan | Return the current prediction window, lock state, current pick, and recent picks |
+| GET | `/api/matches/:id/leaderboard?limit=<1..100>&offset=<n>` | Public | Return deterministic points ranking without private account fields |
+| GET | `/api/matches/:id/leaderboard/me` | Fan | Return the authenticated fan's match rank, including outside the first leaderboard page |
+| POST | `/api/matches/:id/chat` | Fan | Submit a moderated chat message (maximum 500 characters); server enforces five messages per rolling 10 seconds |
+| GET | `/api/matches/:id/chat?limit=<1..100>&before=<messageId>` | Fan | Return recent chat messages with an older-page cursor |
 | POST | `/api/matches/:id/simulate` | Admin | Start, pause, or stop a match simulator with `{"action":"start"}`, `{"action":"pause"}`, or `{"action":"stop"}` |
-| GET | `/api/admin/monitoring` | Admin | Return live account/match/ball counts, database/backend/simulator status, and last saved demo delivery |
-| GET | `/api/admin/users?limit=<n>` | Admin | Return safe account records for user management |
+| GET | `/api/admin/monitoring` | Admin | Return live account/match/ball counts, database/backend/simulator/WebSocket status, and last saved demo delivery |
+| GET | `/api/admin/users?limit=<n>&q=<text>&role=<fan|admin>&status=<active|inactive>` | Admin | Search/filter safe account records for user management |
 | PATCH | `/api/admin/users/:id/status` | Admin | Enable or disable an account; administrators cannot disable their own account |
+
+Prediction submission example: `POST /api/matches/demo/predictions` with `{"innings":1,"over":5,"bucket":"6-10"}`. The response includes the persisted pick and its `locked` status; `points` is assigned only after that over completes. `GET /predictions/me` reports `isOpen`, `currentInnings`, `upcomingOver`, the current pick, and recent picks. Chat submission uses `{"text":"What a fantastic over!"}`; accepted messages return the persisted `id`, `userId`, display `name`, `text`, and `createdAt`. Chat history returns `{ "messages": [], "nextCursor": null }`.
 
 The balls endpoint responds with `{ "balls": [...] }`. Each entry includes `seq`, `innings`, `overNumber`, `ballNumber`, batter/bowler, batter runs, extras, total runs, wicket details, legality, commentary, and timestamp. `since` defaults to `0` and must be a non-negative integer. `limit` must be an integer from 1 to 500; clients can continue from the last returned sequence.
 
-Signup and login return `{ "token": "...", "user": { "id": "...", "name": "...", "email": "...", "role": "fan" } }` for public-created fan accounts. Password hashes are excluded. Session restoration uses `GET /api/auth/me`; an invalid or expired authorized request clears the client token and React session state.
+Signup and login retain the `{ "token": "...", "user": { "id": "...", "name": "...", "email": "...", "role": "fan" } }` response and also set an HttpOnly, SameSite=Strict refresh cookie. Access tokens default to a 15-minute lifetime; refresh tokens are random, stored only as hashes, rotated on refresh, and expire after 30 days. Logout increments the user's token version, invalidating previously issued access tokens, and clears the refresh cookie. The browser retries an expired authorized request after a successful refresh. Password hashes and refresh-token data are excluded from user responses.
 
 The simulator control endpoint requires `Authorization: Bearer <admin JWT>`. Starting a simulator that is already running is idempotent. The demo simulator starts automatically; this endpoint is not required for it.
 
 Starting a completed demo match creates a new unique match record. Completed match balls and scorecards remain available through the match history endpoints. Repeated start requests reuse an already-active demo cycle.
 
-The web app provides `/matches`, `/scorecard`, `/matches/:id/scorecard`, `/history`, and an administrator-only `/admin` panel. The dashboard and landing page display match figures loaded from API responses; scorecard statistics and event summaries are calculated from the persisted delivery records.
+The web app provides `/matches`, `/scorecard`, `/analytics`, `/matches/:id/scorecard`, `/history`, and an administrator-only `/admin` panel. The dashboard and landing page display match figures loaded from API responses; scorecard statistics and event summaries are calculated from the persisted delivery records.
+
+## WebSocket match feed
+
+The HTTP server hosts the native WebSocket endpoint `ws://localhost:5000/ws` (use `wss://` behind HTTPS). Connect with a match ID and optional last-processed sequence:
+
+```text
+ws://localhost:5000/ws?matchId=demo&since=100
+```
+
+`matchId` must identify an existing match and contain only letters, digits, `_`, or `-` (up to 100 characters). `since` defaults to `0` and must be a non-negative safe integer. Browser `Origin` headers must match an origin in `CLIENT_URL`. Match reads are public, like the existing match APIs; WebSocket subscriptions are read-only and client messages are rejected.
+
+Ball frames retain their persisted sequence format:
+
+```json
+{
+  "type": "ball",
+  "seq": 101,
+  "matchId": "demo",
+  "timestamp": "2026-01-15T12:00:00.000Z",
+  "innings": 1,
+  "overNumber": 10,
+  "ballNumber": 2,
+  "runs": 4,
+  "totalRuns": 4,
+  "wicket": false,
+  "commentary": "Four runs!"
+}
+```
+
+The simulator publishes only after MongoDB persistence and scoreboard processing succeed. On connection the server registers the subscriber before reading the match checkpoint, replays persisted balls after `since` in ascending sequence pages, buffers concurrent live events, then flushes them in sequence order. Auxiliary `chat`, `prediction_locked`, `prediction_result`, and `leaderboard_update` events are match-scoped and do not have or modify a ball sequence number. Only server code can publish trusted events. Slow clients are disconnected when their send buffer or replay buffer exceeds its bound; periodic ping/pong closes stale connections. Dashboard clients reconnect with exponential backoff (500 ms initial delay, capped at 15 seconds) and resume at the last processed ball sequence.
+
+Other frames are match-scoped live updates and are not part of ball replay:
+
+```json
+{ "type": "chat", "matchId": "demo", "message": { "id": "...", "userId": "...", "name": "Fan", "text": "Great match!", "createdAt": "..." } }
+{ "type": "prediction_locked", "matchId": "demo", "innings": 1, "over": 0 }
+{ "type": "prediction_result", "matchId": "demo", "innings": 1, "over": 0, "actualRuns": 8 }
+{ "type": "leaderboard_update", "matchId": "demo", "leaderboard": [] }
+```
+
+Predictions cannot be edited or duplicated. The unique database index on `(userId, matchId, innings, over)` rejects duplicate picks. An over starts at its first persisted delivery; total runs for scoring sum each delivery's `totalRuns` (including wides and no-balls). Exact bucket matches earn 10 points, an adjacent bucket earns 3, and a non-adjacent bucket earns 0. Points are written once with a compare-and-set status transition after the over ends. Leaderboard ties are broken by exact predictions, then correct predictions, then stable user ID order. Accuracy uses completed predictions.
+
+Chat moderation runs before persistence using the configured OpenAI-compatible LLM endpoint. MongoDB stores each user's recent moderation-approved message timestamps atomically, so the five-message rolling 10-second limit survives refreshes and server restarts.
 
 ## Cricket scoring
 
@@ -115,11 +174,12 @@ Cricket arithmetic lives in `server/utils/cricketRules.js`; varied but weighted 
 
 ```powershell
 npm test --prefix server
+npm test --prefix client
 npm run build
 npm run lint --prefix client
 ```
 
-The backend tests exercise authentication, role guards, scoring rules, persisted-ball analytics, simulator retry/idempotency, and health/CORS HTTP behavior. MongoDB-backed integration tests still require a dedicated test database.
+Backend tests exercise authentication, refresh rotation/logout invalidation, login throttling, role guards, scoring rules, persisted-ball analytics, simulator retry/idempotency, Day 4 prediction and moderation behavior, and WebSocket validation, broadcast, replay, race handling, and ten-client fan-out. Frontend tests exercise hook connection states, sequence-isolated auxiliary events, reconnect and cleanup, plus dashboard score/feed updates. MongoDB-backed integration tests still require a dedicated test database.
 
 With the API running and MongoDB configured:
 
@@ -129,12 +189,15 @@ curl.exe http://localhost:5000/api/matches
 curl.exe "http://localhost:5000/api/matches/demo/balls?since=0"
 ```
 
-Sign in as an administrator to control the simulator. The match dashboard polls the public match and ball APIs every 2.5 seconds and shows loading, empty, and error states without substituting fabricated score values.
+Sign in as an administrator to control the simulator. The dashboard initializes from the public match and ball APIs, then applies WebSocket events without a page reload. It refreshes REST data every 30 seconds for fallback and derived analytics, and shows the actual WebSocket state.
 
 ## Known limitations
 
 - The simulator uses a process-local scheduler and is intended for a single API instance. No distributed lock or cross-instance coordination is implemented.
+- Login throttling is process-local. Deployments with multiple API instances need a shared rate-limit store.
 - Scoring state is persisted in MongoDB with idempotent sequence checkpoints, but multi-document writes are not wrapped in a MongoDB transaction.
-- `/ws` only confirms connection; live broadcasting and reconnect replay are deferred.
+- WebSocket broadcasting and replay are process-local. The simulator is designed for one API instance; horizontal deployments need shared coordination and pub/sub before scaling.
+- Password reset delivery is not implemented because no trusted email delivery provider is configured.
+- Analytics charts and partnerships are derived from persisted balls; the wagon wheel explicitly remains unavailable because shot directions are not recorded. 50/100/500-client load runs are not implemented or verified. WebSocket send latency is server-side send-callback timing, not an end-client acknowledgement measurement.
+- Database-backed runtime checks require a configured MongoDB test or development deployment; they were not run as part of the local test suite.
 - Predictions, leaderboard data, fan chat, and AI commentary are not implemented.
-- The frontend has no automated component/browser test suite yet.

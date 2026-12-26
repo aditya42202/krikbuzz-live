@@ -15,6 +15,9 @@ const userSchema = new mongoose.Schema({
   role: { type: String, enum: ['fan', 'admin'], default: 'fan' },
   avatar: { type: String, default: '' },
   isActive: { type: Boolean, default: true },
+  tokenVersion: { type: Number, min: 0, default: 0 },
+  refreshTokenHash: { type: String, select: false },
+  refreshTokenExpiresAt: { type: Date, select: false },
 }, { timestamps: true })
 
 userSchema.set('toJSON', {

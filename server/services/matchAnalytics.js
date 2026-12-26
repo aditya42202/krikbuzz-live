@@ -270,3 +270,104 @@ export function buildMatchTimeline(match, innings, balls) {
   }
   return events.sort((a, b) => a.seq - b.seq || a.order - b.order).map(({ order, ...event }) => event)
 }
+
+export function buildAdvancedAnalytics(match, innings, balls) {
+  const scorecard = buildScorecard(match, innings, balls)
+  const orderedBalls = [...balls].sort((a, b) => a.seq - b.seq)
+  const manhattan = scorecard.innings.map(item => ({
+    innings: item.inningsNumber,
+    battingTeam: item.battingTeam,
+    overs: item.overs.map(over => ({
+      overNumber: over.overNumber,
+      runs: over.runs,
+      wickets: over.wickets,
+    })),
+  }))
+  const worm = scorecard.innings.map(item => {
+    let runs = 0
+    let legalBalls = 0
+    const points = [{ over: 0, runs: 0 }]
+    for (const ball of orderedBalls.filter(delivery => delivery.innings === item.inningsNumber)) {
+      runs += ball.totalRuns
+      legalBalls += Number(ball.isLegalDelivery)
+      points.push({ over: legalBalls / 6, runs })
+    }
+    return { innings: item.inningsNumber, battingTeam: item.battingTeam, points }
+  })
+
+  const partnerships = []
+  for (const item of scorecard.innings) {
+    const inningsBalls = orderedBalls.filter(ball => ball.innings === item.inningsNumber)
+    let current = []
+    let wicketNumber = 0
+    const savePartnership = endedBy => {
+      if (!current.length) return
+      const first = current[0]
+      const last = current[current.length - 1]
+      const startTime = first.timestamp ? new Date(first.timestamp).getTime() : null
+      const endTime = last.timestamp ? new Date(last.timestamp).getTime() : null
+      partnerships.push({
+        innings: item.inningsNumber,
+        battingTeam: item.battingTeam,
+        batters: [...new Set(current.map(ball => ball.batsman).filter(Boolean))],
+        runs: current.reduce((sum, ball) => sum + ball.totalRuns, 0),
+        balls: current.filter(ball => ball.extraType !== 'wide').length,
+        startedOver: first.overNumber,
+        endedOver: last.overNumber,
+        durationSeconds: startTime !== null && endTime !== null
+          ? Math.max(0, Math.round((endTime - startTime) / 1000))
+          : null,
+        wicketEnded: endedBy ? wicketNumber : null,
+        dismissedBatter: endedBy ? (endedBy.dismissedBatsman || endedBy.batsman) : null,
+      })
+    }
+
+    for (const ball of inningsBalls) {
+      current.push(ball)
+      if (ball.wicket) {
+        wicketNumber += 1
+        savePartnership(ball)
+        current = []
+      }
+    }
+    savePartnership(null)
+  }
+
+  const currentInnings = innings.find(item => item.inningsNumber === match.currentInnings)
+  const currentScorecard = scorecard.innings.find(item => item.inningsNumber === match.currentInnings)
+  const playerStatistics = buildPlayerStatistics(match, innings, orderedBalls)
+  const target = currentInnings?.targetRuns || null
+  const currentRuns = currentScorecard?.totals.runs || 0
+  const currentRunRate = currentScorecard?.totals.runRate || 0
+
+  return {
+    matchId: match.matchId,
+    status: match.status,
+    manhattan,
+    worm,
+    wagonWheel: {
+      available: false,
+      reason: 'Shot-direction data is not recorded for persisted deliveries.',
+      directions: [],
+    },
+    partnerships,
+    fallOfWickets: scorecard.innings.map(item => ({
+      innings: item.inningsNumber,
+      battingTeam: item.battingTeam,
+      wickets: item.fallOfWickets,
+    })),
+    runRate: currentInnings && currentScorecard ? {
+      innings: currentInnings.inningsNumber,
+      battingTeam: currentInnings.battingTeam,
+      current: currentRunRate,
+      required: playerStatistics.requiredRunRate,
+      projectedScore: Math.round(currentRunRate * currentInnings.oversLimit),
+      target,
+      targetProgress: target ? {
+        runs: currentRuns,
+        remainingRuns: Math.max(0, target - currentRuns),
+        percentage: Number(Math.min(100, currentRuns * 100 / target).toFixed(2)),
+      } : null,
+    } : null,
+  }
+}

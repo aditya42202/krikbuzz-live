@@ -15,8 +15,14 @@ export function errorMiddleware(error, req, res, next) {
   if (error?.name === 'ValidationError') {
     return res.status(400).json({ message: Object.values(error.errors)[0]?.message || 'Invalid request' })
   }
-  const status = error.status === 403 ? 403 : 500
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599
+    ? error.status
+    : 500
   res.status(status).json({
-    message: status === 403 ? 'Origin is not allowed' : 'Internal server error',
+    message: status === 403
+      ? 'Origin is not allowed'
+      : status === 503
+        ? 'Service is temporarily unavailable'
+        : 'Internal server error',
   })
 }

@@ -50,7 +50,7 @@ export default function LiveMatches() {
               </div>
               <div className="feature-score-line secondary"><span>Bowling</span><strong>{match.bowlingTeam}</strong><span>Innings {match.currentInnings}</span></div>
               <div className="feature-card-actions">
-                <Link to="/dashboard">Match centre <ArrowRight size={15} /></Link>
+                <Link to={`/matches/${encodeURIComponent(match.matchId)}/scorecard`}>Match centre <ArrowRight size={15} /></Link>
                 <Link to={`/matches/${encodeURIComponent(match.matchId)}/scorecard`}>Scorecard</Link>
               </div>
             </article>

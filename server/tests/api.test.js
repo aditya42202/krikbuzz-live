@@ -32,6 +32,23 @@ test('administrator monitoring rejects unauthenticated requests', async () => {
   })
 })
 
+test('prediction and chat APIs require an authenticated fan before reaching storage', async () => {
+  await withServer(async baseUrl => {
+    const responses = await Promise.all([
+      fetch(`${baseUrl}/api/matches/demo/predictions`),
+      fetch(`${baseUrl}/api/matches/demo/predictions/me`),
+      fetch(`${baseUrl}/api/matches/demo/leaderboard/me`),
+      fetch(`${baseUrl}/api/matches/demo/chat`),
+      fetch(`${baseUrl}/api/matches/demo/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello' }),
+      }),
+    ])
+    assert.deepEqual(responses.map(response => response.status), [401, 401, 401, 401, 401])
+  })
+})
+
 test('API rejects browser origins outside the configured allowlist', async () => {
   const previousClientUrl = process.env.CLIENT_URL
   process.env.CLIENT_URL = 'http://localhost:5173'

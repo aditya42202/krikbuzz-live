@@ -13,6 +13,7 @@ export default function FeaturePage({ children, title }) {
           <Link to="/dashboard">Dashboard</Link>
           <Link to="/matches">Live Matches</Link>
           <Link to="/scorecard">Scorecard</Link>
+          <Link to="/analytics">Analytics</Link>
           <Link to="/history">History</Link>
           {user?.role === 'admin' && <Link to="/admin">Admin</Link>}
         </nav>

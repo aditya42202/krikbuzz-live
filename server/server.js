@@ -8,11 +8,15 @@ import Ball from './models/Ball.js'
 import Innings from './models/Innings.js'
 import Match from './models/Match.js'
 import User from './models/User.js'
+import Prediction from './models/Prediction.js'
+import ChatMessage from './models/ChatMessage.js'
+import ChatRateLimit from './models/ChatRateLimit.js'
 import { initializeDemoMatch } from './services/matchService.js'
 import { provisionConfiguredAdmin, validateAdminConfiguration } from './services/adminProvisioning.js'
-import { configuredInterval, startSimulator, stopSimulator } from './services/ballSimulator.js'
+import { configuredInterval, setBallBroadcastHandler, startSimulator, stopAllSimulators, stopSimulator } from './services/ballSimulator.js'
 import { readOversLimit } from './services/matchService.js'
-import { attachWebSocketServer, closeWebSocketServer } from './websocket/websocketServer.js'
+import { scoreCompletedOver } from './services/predictionService.js'
+import { attachWebSocketServer, closeWebSocketServer, publishMatchEvent } from './websocket/websocketServer.js'
 
 const port = Number(process.env.PORT || 5000)
 const app = createApp()
@@ -30,6 +34,15 @@ function validateEnvironment() {
   configuredInterval()
   loadOutcomeWeights()
   readOversLimit()
+  const moderationUrl = process.env.CHAT_MODERATION_URL?.trim()
+  if (moderationUrl) {
+    try {
+      const url = new URL(moderationUrl)
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported protocol')
+    } catch {
+      throw new Error('CHAT_MODERATION_URL must be a valid HTTP(S) URL')
+    }
+  }
   validateAdminConfiguration(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
   const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
@@ -86,11 +99,38 @@ async function startServer() {
   if (shuttingDown) return
 
   await Promise.all([User.init(), Match.init(), Innings.init(), Ball.init()])
+  await Promise.all([Prediction.init(), ChatMessage.init(), ChatRateLimit.init()])
   await provisionConfiguredAdmin(User, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
+  webSocketServer = attachWebSocketServer(server)
+  const announcedOvers = new Set()
+  setBallBroadcastHandler(async ball => {
+    webSocketServer.publishPersistedBall(ball)
+    const overKey = `${ball.matchId}:${ball.innings}:${ball.overNumber}`
+    if (!announcedOvers.has(overKey)) {
+      announcedOvers.add(overKey)
+      publishMatchEvent({
+        type: 'prediction_locked',
+        matchId: ball.matchId,
+        innings: ball.innings,
+        over: ball.overNumber,
+      })
+    }
+    const innings = await Innings.findOne({
+      matchId: ball.matchId,
+      inningsNumber: ball.innings,
+    }).lean()
+    if (innings && (innings.legalBalls >= (ball.overNumber + 1) * 6 || innings.status === 'completed')) {
+      await scoreCompletedOver({
+        matchId: ball.matchId,
+        innings: ball.innings,
+        over: ball.overNumber,
+        publish: publishMatchEvent,
+      })
+    }
+  })
   const demoMatch = await initializeDemoMatch()
   if (demoMatch.status === 'live') startSimulator(demoMatch.matchId)
 
-  webSocketServer = attachWebSocketServer(server)
   await listen()
   console.log(`Krikbuzz Live API listening on http://localhost:${port}`)
   if (demoMatch.status === 'live') console.log('Demo match simulator is running.')
@@ -101,7 +141,7 @@ async function shutdown(signal) {
   shuttingDown = true
   shutdownPromise = (async () => {
     console.log(`Received ${signal}; shutting down.`)
-    stopSimulator('demo')
+    stopAllSimulators()
     if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
     if (server.listening) {
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
@@ -122,7 +162,7 @@ startServer().catch(async error => {
   } else {
     console.error('Startup failed:', error.code === 'ADMIN_BOOTSTRAP_MISMATCH' ? error.message : error.name)
   }
-  stopSimulator('demo')
+  stopAllSimulators()
   if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
   if (server.listening) await new Promise(resolve => server.close(resolve))
   await mongoose.disconnect()

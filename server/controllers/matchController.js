@@ -1,6 +1,11 @@
 import { createDemoCycle, findMatch, listMatches } from '../services/matchService.js'
 import { startSimulator, stopSimulator, ballSimulator } from '../services/ballSimulator.js'
-import { buildMatchTimeline, buildPlayerStatistics, buildScorecard } from '../services/matchAnalytics.js'
+import {
+  buildAdvancedAnalytics,
+  buildMatchTimeline,
+  buildPlayerStatistics,
+  buildScorecard,
+} from '../services/matchAnalytics.js'
 import Ball from '../models/Ball.js'
 import Innings from '../models/Innings.js'
 import Match from '../models/Match.js'
@@ -59,6 +64,14 @@ export async function getMatchPlayerStatistics(req, res, next) {
     const data = await loadAnalytics(req.params.id)
     if (!data) return res.status(404).json({ message: 'Match not found' })
     res.json({ statistics: buildPlayerStatistics(data.match, data.innings, data.balls) })
+  } catch (error) { next(error) }
+}
+
+export async function getMatchAnalytics(req, res, next) {
+  try {
+    const data = await loadAnalytics(req.params.id)
+    if (!data) return res.status(404).json({ message: 'Match not found' })
+    res.json({ analytics: buildAdvancedAnalytics(data.match, data.innings, data.balls) })
   } catch (error) { next(error) }
 }
 

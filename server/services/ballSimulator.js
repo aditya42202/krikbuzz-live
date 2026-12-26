@@ -5,6 +5,8 @@ import { generateBall } from '../utils/ballGenerator.js'
 import { ensureMatchInnings } from './matchService.js'
 import { applyBall } from './scoreboardService.js'
 
+let broadcastBall = () => {}
+
 function configuredInterval() {
   const requested = Number(process.env.SIMULATOR_INTERVAL_MS || 2500)
   if (!Number.isFinite(requested) || requested < 100) {
@@ -20,6 +22,7 @@ export class BallSimulator {
     findBall,
     saveBall,
     applyPersistedBall,
+    onPersistedBall = () => {},
     makeBall = generateBall,
     intervalMs = configuredInterval(),
     logger = console,
@@ -29,6 +32,7 @@ export class BallSimulator {
     this.findBall = findBall
     this.saveBall = saveBall
     this.applyPersistedBall = applyPersistedBall
+    this.onPersistedBall = onPersistedBall
     this.makeBall = makeBall
     this.intervalMs = Math.min(intervalMs, 3000)
     this.logger = logger
@@ -54,6 +58,10 @@ export class BallSimulator {
     clearInterval(timer)
     this.timers.delete(matchId)
     return { status: 'stopped' }
+  }
+
+  stopAll() {
+    for (const matchId of this.timers.keys()) this.stop(matchId)
   }
 
   isRunning(matchId) {
@@ -93,6 +101,7 @@ export class BallSimulator {
       }
 
       await this.applyPersistedBall(match, ball)
+      await this.onPersistedBall(ball)
       this.failedMatches.delete(matchId)
       return { status: 'ball_processed', seq: ball.seq }
     } finally {
@@ -118,7 +127,13 @@ export const ballSimulator = new BallSimulator({
   findBall: (matchId, seq) => Ball.findOne({ matchId, seq }).lean(),
   saveBall: async ball => (await Ball.create(ball)).toObject(),
   applyPersistedBall: applyBall,
+  onPersistedBall: ball => broadcastBall(ball),
 })
+
+export function setBallBroadcastHandler(handler) {
+  if (typeof handler !== 'function') throw new TypeError('Ball broadcast handler must be a function')
+  broadcastBall = handler
+}
 
 export function startSimulator(matchId) {
   return ballSimulator.start(matchId)
@@ -126,6 +141,10 @@ export function startSimulator(matchId) {
 
 export function stopSimulator(matchId) {
   return ballSimulator.stop(matchId)
+}
+
+export function stopAllSimulators() {
+  ballSimulator.stopAll()
 }
 
 export { configuredInterval }

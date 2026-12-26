@@ -13,6 +13,7 @@ export function createApp() {
     .map(origin => origin.trim())
     .filter(Boolean)
   app.use(cors({
+    credentials: true,
     origin(origin, callback) {
       if (!origin || allowedOrigins.includes(origin)) return callback(null, true)
       const error = new Error('Origin is not allowed')

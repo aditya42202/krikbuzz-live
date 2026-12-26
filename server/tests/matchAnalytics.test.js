@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildAdvancedAnalytics,
   buildMatchTimeline,
   buildPlayerStatistics,
   buildScorecard,
@@ -46,6 +47,20 @@ test('scorecard derives totals and player figures from persisted deliveries', ()
     runRate: 10.5,
     extras: 2,
     extrasByType: { wides: 1, noBalls: 0, byes: 0, legByes: 1, penalty: 0 },
+  })
+
+  test('advanced analytics aggregate persisted deliveries and mark missing shot directions unavailable', () => {
+    const analytics = buildAdvancedAnalytics(match, innings, balls)
+    assert.deepEqual(analytics.manhattan[0].overs, [{ overNumber: 0, runs: 7, wickets: 1 }])
+    assert.equal(analytics.worm[0].points.at(-1).runs, 7)
+    assert.deepEqual(analytics.partnerships.map(item => [
+      item.runs, item.balls, item.wicketEnded, item.dismissedBatter,
+    ]), [[7, 4, 1, 'B']])
+    assert.equal(analytics.fallOfWickets[0].wickets[0].score, 7)
+    assert.equal(analytics.runRate.current, 10.5)
+    assert.equal(analytics.runRate.projectedScore, 210)
+    assert.equal(analytics.wagonWheel.available, false)
+    assert.deepEqual(analytics.wagonWheel.directions, [])
   })
   assert.deepEqual(scorecard.batting.map(player => [player.name, player.runs, player.balls, player.dismissal]), [
     ['A', 5, 2, 'not out'],

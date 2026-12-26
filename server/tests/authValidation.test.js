@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import User from '../models/User.js'
-import { login, signup, validateSignupInput } from '../controllers/authController.js'
+import { login, logout, refresh, signup, validateSignupInput } from '../controllers/authController.js'
 import { requireAuth } from '../middleware/authMiddleware.js'
+import { createLoginRateLimiter } from '../middleware/loginRateLimit.js'
+import { hashRefreshToken } from '../services/authService.js'
 import { provisionConfiguredAdmin } from '../services/adminProvisioning.js'
 import jwt from 'jsonwebtoken'
 
@@ -16,6 +18,18 @@ function responseHarness() {
     },
     json(body) {
       this.body = body
+      return this
+    },
+    cookie(name, value, options) {
+      this.cookieValue = { name, value, options }
+      return this
+    },
+    clearCookie(name, options) {
+      this.clearedCookie = { name, options }
+      return this
+    },
+    set(name, value) {
+      this.headers = { ...this.headers, [name]: value }
       return this
     },
   }
@@ -68,6 +82,9 @@ test('signup returns a token and safe fan information', async () => {
       role: 'fan',
     })
     assert.equal('password' in response.body.user, false)
+    assert.equal(response.cookieValue.name, 'krikbuzz-refresh')
+    assert.equal(response.cookieValue.options.httpOnly, true)
+    assert.equal(response.cookieValue.options.sameSite, 'strict')
   } finally {
     User.findOne = originalFindOne
     User.create = originalCreate
@@ -96,6 +113,7 @@ test('signup returns conflict for an already registered email', async () => {
 
 test('login returns safe user data and uses one invalid-credentials response', async () => {
   const originalFindOne = User.findOne
+  const originalFindOneAndUpdate = User.findOneAndUpdate
   const previousSecret = process.env.JWT_SECRET
   process.env.JWT_SECRET = 'test-secret-for-auth-contract'
   const user = {
@@ -103,9 +121,11 @@ test('login returns safe user data and uses one invalid-credentials response', a
     name: 'Fan User',
     email: 'fan@example.com',
     role: 'fan',
+    tokenVersion: 0,
     comparePassword: async password => password === 'secure-password',
   }
   User.findOne = () => ({ select: async () => user })
+  User.findOneAndUpdate = async () => user
   try {
     const successfulResponse = responseHarness()
     await login({
@@ -118,6 +138,7 @@ test('login returns safe user data and uses one invalid-credentials response', a
       email: 'fan@example.com',
       role: 'fan',
     })
+    assert.equal(successfulResponse.cookieValue.options.httpOnly, true)
 
     user.comparePassword = async () => false
     const rejectedResponse = responseHarness()
@@ -128,8 +149,69 @@ test('login returns safe user data and uses one invalid-credentials response', a
     assert.deepEqual(rejectedResponse.body, { message: 'Invalid email or password' })
   } finally {
     User.findOne = originalFindOne
+    User.findOneAndUpdate = originalFindOneAndUpdate
     if (previousSecret === undefined) delete process.env.JWT_SECRET
     else process.env.JWT_SECRET = previousSecret
+  }
+})
+
+test('refresh rotates the stored refresh token and rejects reuse', async () => {
+  const originalFindOne = User.findOne
+  const originalFindOneAndUpdate = User.findOneAndUpdate
+  const previousSecret = process.env.JWT_SECRET
+  process.env.JWT_SECRET = 'test-secret-for-auth-contract'
+  const oldRefreshToken = 'a'.repeat(96)
+  const user = {
+    _id: 'fan-id',
+    name: 'Fan User',
+    email: 'fan@example.com',
+    role: 'fan',
+    tokenVersion: 3,
+  }
+  let storedHash = hashRefreshToken(oldRefreshToken)
+  User.findOne = async query => query.refreshTokenHash === storedHash ? user : null
+  User.findOneAndUpdate = async (query, update) => {
+    if (query.refreshTokenHash !== storedHash) return null
+    storedHash = update.$set.refreshTokenHash
+    return user
+  }
+  try {
+    const response = responseHarness()
+    await refresh({
+      headers: { cookie: `other=value; krikbuzz-refresh=${oldRefreshToken}` },
+    }, response, error => { throw error })
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.cookieValue.name, 'krikbuzz-refresh')
+    assert.notEqual(hashRefreshToken(oldRefreshToken), storedHash)
+    assert.equal(jwt.verify(response.body.token, process.env.JWT_SECRET).tokenVersion, 3)
+
+    const reused = responseHarness()
+    await refresh({ headers: { cookie: `krikbuzz-refresh=${oldRefreshToken}` } }, reused, error => { throw error })
+    assert.equal(reused.statusCode, 401)
+    assert.equal(reused.clearedCookie.name, 'krikbuzz-refresh')
+  } finally {
+    User.findOne = originalFindOne
+    User.findOneAndUpdate = originalFindOneAndUpdate
+    if (previousSecret === undefined) delete process.env.JWT_SECRET
+    else process.env.JWT_SECRET = previousSecret
+  }
+})
+
+test('logout revokes existing access tokens and clears the refresh cookie', async () => {
+  const originalFindByIdAndUpdate = User.findByIdAndUpdate
+  let update
+  User.findByIdAndUpdate = async (_id, changes) => { update = changes }
+  try {
+    const response = responseHarness()
+    await logout({ userId: 'fan-id' }, response, error => { throw error })
+    assert.deepEqual(update, {
+      $inc: { tokenVersion: 1 },
+      $unset: { refreshTokenHash: 1, refreshTokenExpiresAt: 1 },
+    })
+    assert.equal(response.clearedCookie.name, 'krikbuzz-refresh')
+    assert.deepEqual(response.body, { message: 'Logged out successfully' })
+  } finally {
+    User.findByIdAndUpdate = originalFindByIdAndUpdate
   }
 })
 
@@ -157,6 +239,46 @@ test('authentication rejects missing, malformed, and expired JWTs without databa
     if (previousSecret === undefined) delete process.env.JWT_SECRET
     else process.env.JWT_SECRET = previousSecret
   }
+})
+
+test('authentication rejects access tokens invalidated by logout', async () => {
+  const originalFindById = User.findById
+  const previousSecret = process.env.JWT_SECRET
+  process.env.JWT_SECRET = 'test-secret-for-auth-contract'
+  User.findById = async () => ({ isActive: true, tokenVersion: 4 })
+  try {
+    const token = jwt.sign({ sub: 'fan-id', tokenVersion: 3 }, process.env.JWT_SECRET)
+    const response = responseHarness()
+    let continued = false
+    await requireAuth({ headers: { authorization: `Bearer ${token}` } }, response, () => {
+      continued = true
+    })
+    assert.equal(response.statusCode, 401)
+    assert.equal(continued, false)
+  } finally {
+    User.findById = originalFindById
+    if (previousSecret === undefined) delete process.env.JWT_SECRET
+    else process.env.JWT_SECRET = previousSecret
+  }
+})
+
+test('login rate limiter enforces a per-client window and then expires the window', () => {
+  let timestamp = 1000
+  const limit = createLoginRateLimiter({ windowMs: 10000, maxAttempts: 2, now: () => timestamp })
+  const call = () => {
+    const response = responseHarness()
+    let continued = false
+    limit({ ip: '192.0.2.1' }, response, () => { continued = true })
+    return { response, continued }
+  }
+  assert.equal(call().continued, true)
+  assert.equal(call().continued, true)
+  const blocked = call()
+  assert.equal(blocked.continued, false)
+  assert.equal(blocked.response.statusCode, 429)
+  assert.equal(blocked.response.headers['Retry-After'], '10')
+  timestamp += 10001
+  assert.equal(call().continued, true)
 })
 
 test('admin provisioning refuses to promote an existing fan with an unverified password', async () => {

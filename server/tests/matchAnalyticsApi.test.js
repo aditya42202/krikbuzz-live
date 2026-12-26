@@ -73,6 +73,7 @@ async function withModelStubs(run) {
   const originals = methods.map(([model, method]) => [model, method, model[method]])
   const previousSecret = process.env.JWT_SECRET
   let currentRole = 'admin'
+  let lastUserFilter
   process.env.JWT_SECRET = 'api-test-secret'
 
   Match.findOne = () => query(demoMatch)
@@ -87,14 +88,21 @@ async function withModelStubs(run) {
   Ball.findOne = () => query(demoBalls[demoBalls.length - 1])
   Ball.countDocuments = () => Promise.resolve(demoBalls.length)
   User.findById = id => Promise.resolve({ _id: id, role: currentRole, isActive: true })
-  User.find = () => query([{ _id: 'bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Test User', email: 'fan@example.test', role: 'fan', isActive: true, createdAt: new Date() }])
+  User.find = filter => {
+    lastUserFilter = filter
+    return query([{ _id: 'bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Test User', email: 'fan@example.test', role: 'fan', isActive: true, createdAt: new Date() }])
+  }
   User.countDocuments = () => Promise.resolve(1)
   User.findByIdAndUpdate = id => query({ _id: id, name: 'Test User', email: 'fan@example.test', role: 'fan', isActive: false, createdAt: new Date() })
 
   const server = http.createServer(createApp())
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   try {
-    await run(`http://127.0.0.1:${server.address().port}`, role => { currentRole = role })
+    await run(
+      `http://127.0.0.1:${server.address().port}`,
+      role => { currentRole = role },
+      () => lastUserFilter,
+    )
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     for (const [model, method, original] of originals) model[method] = original
@@ -110,6 +118,7 @@ function adminToken(role = 'admin') {
 test('match analytics endpoints return scorecard, players, overs, timeline, and history', async () => {
   await withModelStubs(async baseUrl => {
     const endpoints = [
+      ['/analytics', 'analytics'],
       ['/scorecard', 'scorecard'],
       ['/players', 'statistics'],
       ['/overs', 'overs'],
@@ -132,7 +141,7 @@ test('match analytics endpoints return scorecard, players, overs, timeline, and 
 })
 
 test('administrator monitoring and user controls require admin role and return live backend data', async () => {
-  await withModelStubs(async (baseUrl, setRole) => {
+  await withModelStubs(async (baseUrl, setRole, getUserFilter) => {
     const token = adminToken()
     const headers = { Authorization: `Bearer ${token}` }
     const monitoring = await fetch(`${baseUrl}/api/admin/monitoring`, { headers })
@@ -144,6 +153,16 @@ test('administrator monitoring and user controls require admin role and return l
     const users = await fetch(`${baseUrl}/api/admin/users`, { headers })
     assert.equal(users.status, 200)
     assert.equal((await users.json()).users[0].email, 'fan@example.test')
+
+    const filteredUsers = await fetch(`${baseUrl}/api/admin/users?q=fan.%2B&role=fan&status=active`, { headers })
+    assert.equal(filteredUsers.status, 200)
+    const filter = getUserFilter()
+    assert.equal(filter.role, 'fan')
+    assert.equal(filter.isActive, true)
+    assert.equal(filter.$or[0].name.$regex, 'fan\\.\\+')
+
+    const invalidFilter = await fetch(`${baseUrl}/api/admin/users?role=superuser`, { headers })
+    assert.equal(invalidFilter.status, 400)
 
     const update = await fetch(`${baseUrl}/api/admin/users/bbbbbbbbbbbbbbbbbbbbbbbb/status`, {
       method: 'PATCH',

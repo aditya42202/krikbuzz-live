@@ -22,5 +22,6 @@ const ballSchema = new mongoose.Schema({
 
 ballSchema.index({ matchId: 1, seq: 1 }, { unique: true })
 ballSchema.index({ matchId: 1, innings: 1, seq: 1 })
+ballSchema.index({ matchId: 1, innings: 1, overNumber: 1 })
 
 export default mongoose.model('Ball', ballSchema)
