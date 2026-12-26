@@ -2157,15 +2157,19 @@ body,
 
   .cinema-hero,
   .cinema-hero-inner {
-    min-height: 520px;
+    min-height: 560px;
   }
 
   .cinema-hero-copy {
-    top: 42px;
+    top: 54px;
+    right: 14px;
+    left: 14px;
+    max-width: 320px;
   }
 
   .cinema-hero-copy h1 {
-    font-size: clamp(38px, 12vw, 48px);
+    font-size: clamp(36px, 11.5vw, 46px);
+    line-height: .96;
   }
 
   .cinema-hero-copy h1 em {
@@ -2173,13 +2177,16 @@ body,
   }
 
   .cinema-hero-copy > p {
-    max-width: 340px;
-    font-size: 12px;
-    line-height: 1.55;
+    max-width: 300px;
+    margin-top: 14px;
+    font-size: 11px;
+    line-height: 1.58;
   }
 
   .hero-live-badge {
     height: 30px;
+    margin-bottom: 12px;
+    font-size: 8px;
   }
 
   .hero-data-note {
@@ -2191,7 +2198,7 @@ body,
 
   .hero-reference-actions {
     right: 12px;
-    bottom: 16px;
+    bottom: 18px;
     left: 12px;
     gap: 8px;
   }
@@ -2209,12 +2216,43 @@ body,
     height: 28px;
   }
 
+  .hero-player-wrap {
+    display: block;
+    right: -22px;
+    bottom: 42px;
+    width: 190px;
+    height: 330px;
+    opacity: .58;
+  }
+
+  .hero-player {
+    right: -18px;
+    bottom: 0;
+    width: 190px;
+    height: 330px;
+    object-fit: contain;
+  }
+
+  .hero-light-orbit {
+    display: block;
+  }
+
+  .cinema-hero-inner::after {
+    display: block;
+    right: 8px;
+    bottom: 88px;
+    width: 72px;
+  }
+
   .platform-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
   }
 
   .platform-stat-card {
-    min-height: 82px;
+    min-height: 76px;
+    border-radius: 12px;
   }
 
   .cinema-section-heading h2,
