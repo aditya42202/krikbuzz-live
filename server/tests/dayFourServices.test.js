@@ -252,44 +252,30 @@ test('persists approved chat before broadcasting its public message form', async
   assert.equal(broadcasts[0].message.id, 'message1')
 })
 
-test('moderation parses an approved provider response without persisting or sharing credentials', async () => {
-  let request
+test('moderation classifies chat through the shared Gemini service', async () => {
+  let prompt
+  let options
   const result = await moderateMessage('A great over', {
-    config: {
-      endpoint: 'https://moderation.example/v1/chat/completions',
-      apiKey: 'server-only-key',
-      model: 'test-model',
-    },
-    fetchImpl: async (url, options) => {
-      request = { url, options }
-      return {
-        ok: true,
-        async json() {
-          return { choices: [{ message: { content: '{"approved":true}' } }] }
-        },
-      }
+    generate: async (value, config) => {
+      prompt = JSON.parse(value)
+      options = config
+      return '{"approved":true}'
     },
   })
   assert.deepEqual(result, { approved: true })
-  assert.equal(request.url, 'https://moderation.example/v1/chat/completions')
-  assert.equal(request.options.headers.Authorization, 'Bearer server-only-key')
-  assert.equal(JSON.parse(request.options.body).messages[1].content, 'A great over')
+  assert.deepEqual(prompt, { message: 'A great over' })
+  assert.equal(options.responseMimeType, 'application/json')
+  assert.equal(options.temperature, 0)
 })
 
 test('moderation rejects blocked content and fails closed on provider errors', async () => {
-  const config = { endpoint: 'https://moderation.example/chat/completions', apiKey: 'key', model: 'model' }
   const blocked = await moderateMessage('bad message', {
-    config,
-    fetchImpl: async () => ({
-      ok: true,
-      async json() { return { choices: [{ message: { content: '{"approved":false}' } }] } },
-    }),
+    generate: async () => '{"approved":false}',
   })
   assert.deepEqual(blocked, { approved: false })
   await assert.rejects(
     moderateMessage('some text', {
-      config,
-      fetchImpl: async () => ({ ok: false }),
+      generate: async () => { throw new Error('provider failure') },
     }),
     { status: 503 },
   )

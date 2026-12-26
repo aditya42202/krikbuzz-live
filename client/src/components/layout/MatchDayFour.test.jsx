@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   chat: vi.fn(),
   predict: vi.fn(),
   sendChat: vi.fn(),
+  ai: vi.fn(),
+  ask: vi.fn(),
 }))
 
 vi.mock('../../hooks/useAuth.js', () => ({ default: () => ({ user: mocks.user }) }))
@@ -28,6 +30,8 @@ vi.mock('../../services/matchService.js', () => ({
     chat: mocks.chat,
     predict: mocks.predict,
     sendChat: mocks.sendChat,
+    ai: mocks.ai,
+    ask: mocks.ask,
   },
 }))
 
@@ -52,6 +56,11 @@ describe('MatchDayFour', () => {
     mocks.chat.mockResolvedValue({ messages: [], nextCursor: null })
     mocks.predict.mockResolvedValue({ bucket: '6-10' })
     mocks.sendChat.mockResolvedValue({ id: 'msg-1', userId: 'fan1', name: 'Fan One', text: 'Great over!', createdAt: new Date().toISOString() })
+    mocks.ai.mockResolvedValue({
+      commentary: [{ seq: 5, innings: 1, overNumber: 0, ballNumber: 5, text: 'A crisp boundary.', status: 'generated' }],
+      summaries: [],
+    })
+    mocks.ask.mockResolvedValue('A is the leading scorer with 42 runs.')
   })
 
   afterEach(() => {
@@ -84,5 +93,17 @@ describe('MatchDayFour', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })) })
     await waitFor(() => expect(mocks.sendChat).toHaveBeenCalledWith('demo', 'Great over!'))
     expect(await screen.findByText('Great over!')).toBeTruthy()
+  })
+
+  it('shows saved AI commentary and submits an authenticated match question', async () => {
+    render(<MatchDayFour matchId="demo" />)
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Match AI' })) })
+    expect(await screen.findByText('A crisp boundary.')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ask a question about this match'), {
+      target: { value: 'Who is the highest scorer?' },
+    })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ask the match' })) })
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledWith('demo', 'Who is the highest scorer?'))
+    expect(await screen.findByText('A is the leading scorer with 42 runs.')).toBeTruthy()
   })
 })

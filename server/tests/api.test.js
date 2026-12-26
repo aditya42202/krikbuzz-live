@@ -44,8 +44,13 @@ test('prediction and chat APIs require an authenticated fan before reaching stor
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: 'Hello' }),
       }),
+      fetch(`${baseUrl}/api/matches/demo/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: 'Who is ahead?' }),
+      }),
     ])
-    assert.deepEqual(responses.map(response => response.status), [401, 401, 401, 401, 401])
+    assert.deepEqual(responses.map(response => response.status), [401, 401, 401, 401, 401, 401])
   })
 })
 

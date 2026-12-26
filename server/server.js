@@ -11,11 +11,15 @@ import User from './models/User.js'
 import Prediction from './models/Prediction.js'
 import ChatMessage from './models/ChatMessage.js'
 import ChatRateLimit from './models/ChatRateLimit.js'
+import AiUsage from './models/AiUsage.js'
+import AiRateLimit from './models/AiRateLimit.js'
 import { initializeDemoMatch } from './services/matchService.js'
 import { provisionConfiguredAdmin, validateAdminConfiguration } from './services/adminProvisioning.js'
 import { configuredInterval, setBallBroadcastHandler, startSimulator, stopAllSimulators, stopSimulator } from './services/ballSimulator.js'
 import { readOversLimit } from './services/matchService.js'
 import { scoreCompletedOver } from './services/predictionService.js'
+import { generateBallCommentary, generateInningsSummary } from './services/aiMatchService.js'
+import { dailyLimit } from './services/geminiService.js'
 import { attachWebSocketServer, closeWebSocketServer, publishMatchEvent } from './websocket/websocketServer.js'
 
 const port = Number(process.env.PORT || 5000)
@@ -32,17 +36,12 @@ function validateEnvironment() {
     throw new Error('PORT must be an integer between 1 and 65535')
   }
   configuredInterval()
+  dailyLimit()
+  if ((process.env.AI_PROVIDER || 'gemini').trim().toLowerCase() !== 'gemini') {
+    throw new Error('AI_PROVIDER must be gemini')
+  }
   loadOutcomeWeights()
   readOversLimit()
-  const moderationUrl = process.env.CHAT_MODERATION_URL?.trim()
-  if (moderationUrl) {
-    try {
-      const url = new URL(moderationUrl)
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported protocol')
-    } catch {
-      throw new Error('CHAT_MODERATION_URL must be a valid HTTP(S) URL')
-    }
-  }
   validateAdminConfiguration(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
   const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
@@ -99,12 +98,17 @@ async function startServer() {
   if (shuttingDown) return
 
   await Promise.all([User.init(), Match.init(), Innings.init(), Ball.init()])
-  await Promise.all([Prediction.init(), ChatMessage.init(), ChatRateLimit.init()])
+  await Promise.all([
+    Prediction.init(), ChatMessage.init(), ChatRateLimit.init(), AiUsage.init(), AiRateLimit.init(),
+  ])
   await provisionConfiguredAdmin(User, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
   webSocketServer = attachWebSocketServer(server)
   const announcedOvers = new Set()
   setBallBroadcastHandler(async ball => {
     webSocketServer.publishPersistedBall(ball)
+    void generateBallCommentary(ball, { publish: publishMatchEvent }).catch(error => {
+      console.error(`AI commentary failed for match ${ball.matchId} ball ${ball.seq} (${error.name || 'Error'}).`)
+    })
     const overKey = `${ball.matchId}:${ball.innings}:${ball.overNumber}`
     if (!announcedOvers.has(overKey)) {
       announcedOvers.add(overKey)
@@ -119,6 +123,11 @@ async function startServer() {
       matchId: ball.matchId,
       inningsNumber: ball.innings,
     }).lean()
+    if (innings?.status === 'completed') {
+      void generateInningsSummary(ball.matchId, ball.innings, { publish: publishMatchEvent }).catch(error => {
+        console.error(`AI innings summary failed for match ${ball.matchId} innings ${ball.innings} (${error.name || 'Error'}).`)
+      })
+    }
     if (innings && (innings.legalBalls >= (ball.overNumber + 1) * 6 || innings.status === 'completed')) {
       await scoreCompletedOver({
         matchId: ball.matchId,

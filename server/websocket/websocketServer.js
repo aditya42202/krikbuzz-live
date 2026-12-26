@@ -11,7 +11,7 @@ const MAX_MESSAGE_BYTES = 1024
 const HEARTBEAT_INTERVAL_MS = 30000
 const MAX_SOCKET_BUFFERED_BYTES = 1024 * 1024
 const MAX_BUFFERED_AUXILIARY_EVENTS = 500
-const MATCH_EVENT_TYPES = new Set(['chat', 'prediction_locked', 'prediction_result', 'leaderboard_update'])
+const MATCH_EVENT_TYPES = new Set(['chat', 'prediction_locked', 'prediction_result', 'leaderboard_update', 'ai_commentary', 'ai_summary'])
 let activeWebSocketServer = null
 
 function configuredOrigins() {
@@ -44,6 +44,8 @@ function eventFromBall(ball) {
     totalRuns: ball.totalRuns,
     wicket: ball.wicket,
     commentary: ball.commentary,
+    aiCommentary: ball.aiCommentary || '',
+    aiCommentaryStatus: ball.aiCommentaryStatus || 'unavailable',
   }
 }
 

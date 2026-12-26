@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MessageCircle, Send, Trophy, TrendingUp } from 'lucide-react'
+import { MessageCircle, Send, Sparkles, Trophy, TrendingUp } from 'lucide-react'
 import useAuth from '../../hooks/useAuth.js'
 import useMatchWebSocket, { MATCH_CONNECTION_STATES } from '../../hooks/useMatchWebSocket.js'
 import { matchService } from '../../services/matchService.js'
@@ -9,8 +9,14 @@ const TABS = [
   { id: 'predictions', label: 'Predictions' },
   { id: 'leaderboard', label: 'Leaderboard' },
   { id: 'chat', label: 'Fan chat' },
+  { id: 'ai', label: 'Match AI' },
 ]
 const BUCKETS = ['0-5', '6-10', '11+']
+const AI_SUGGESTIONS = [
+  'Who is the highest scorer?',
+  'What is the current run rate?',
+  'What happened in the previous over?',
+]
 
 function messageFromError(error) {
   return error.response?.data?.message || 'Unable to load match fan features.'
@@ -29,6 +35,10 @@ export default function MatchDayFour({ matchId }) {
   const [nextChatCursor, setNextChatCursor] = useState(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [chatText, setChatText] = useState('')
+  const [aiOverview, setAiOverview] = useState(null)
+  const [aiQuestion, setAiQuestion] = useState('')
+  const [aiConversation, setAiConversation] = useState([])
+  const [aiLoading, setAiLoading] = useState(false)
   const [chatLoading, setChatLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -95,9 +105,18 @@ export default function MatchDayFour({ matchId }) {
     }
   }, [isFan, matchId])
 
+  const loadAIOverview = useCallback(async () => {
+    try {
+      setAiOverview(await matchService.ai(matchId))
+    } catch (requestError) {
+      setError(messageFromError(requestError))
+    }
+  }, [matchId])
+
   const handleBall = useCallback(() => {
     void loadCurrentState()
-  }, [loadCurrentState])
+    void loadAIOverview()
+  }, [loadAIOverview, loadCurrentState])
 
   const handleMatchEvent = useCallback(event => {
     if (event.type === 'chat' && event.message) {
@@ -111,6 +130,29 @@ export default function MatchDayFour({ matchId }) {
     if (event.type === 'prediction_result' || event.type === 'leaderboard_update') {
       void loadLeaderboard()
     }
+    if (event.type === 'ai_commentary') {
+      setAiOverview(previous => ({
+        ...previous,
+        commentary: [...(previous?.commentary || []).filter(item => item.seq !== event.seq), {
+          seq: event.seq,
+          innings: event.innings,
+          overNumber: event.overNumber,
+          ballNumber: event.ballNumber,
+          text: event.commentary,
+          status: event.status,
+        }].sort((left, right) => left.seq - right.seq).slice(-12),
+      }))
+    }
+    if (event.type === 'ai_summary') {
+      setAiOverview(previous => ({
+        ...previous,
+        summaries: [...(previous?.summaries || []).filter(item => item.innings !== event.innings), {
+          innings: event.innings,
+          status: 'generated',
+          highlights: event.highlights,
+        }].sort((left, right) => left.innings - right.innings),
+      }))
+    }
   }, [loadCurrentState, loadLeaderboard])
 
   const { connectionState } = useMatchWebSocket(matchId, handleBall, 0, handleMatchEvent)
@@ -119,18 +161,21 @@ export default function MatchDayFour({ matchId }) {
     void Promise.resolve().then(loadCurrentState)
     void Promise.resolve().then(loadLeaderboard)
     if (isFan) void Promise.resolve().then(loadChat)
+    void Promise.resolve().then(loadAIOverview)
     const timer = window.setInterval(() => {
       void loadCurrentState()
+      void loadAIOverview()
     }, 5000)
     return () => window.clearInterval(timer)
-  }, [isFan, loadChat, loadCurrentState, loadLeaderboard])
+  }, [isFan, loadAIOverview, loadChat, loadCurrentState, loadLeaderboard])
 
   useEffect(() => {
     if (connectionState !== MATCH_CONNECTION_STATES.CONNECTED) return
     void Promise.resolve().then(loadCurrentState)
     void Promise.resolve().then(loadLeaderboard)
     if (isFan) void Promise.resolve().then(loadChat)
-  }, [connectionState, isFan, loadChat, loadCurrentState, loadLeaderboard])
+    void Promise.resolve().then(loadAIOverview)
+  }, [connectionState, isFan, loadAIOverview, loadChat, loadCurrentState, loadLeaderboard])
 
   useEffect(() => {
     const messageList = messageListRef.current
@@ -189,8 +234,34 @@ export default function MatchDayFour({ matchId }) {
     }
   }
 
+  const askMatch = async event => {
+    event.preventDefault()
+    const question = aiQuestion.trim()
+    if (!question || aiLoading) return
+    setAiLoading(true)
+    setError('')
+    setAiConversation(previous => [...previous, { role: 'user', text: question }].slice(-12))
+    setAiQuestion('')
+    try {
+      const answer = await matchService.ask(matchId, question)
+      setAiConversation(previous => [...previous, { role: 'assistant', text: answer }].slice(-12))
+    } catch (requestError) {
+      setError(messageFromError(requestError))
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
   const predictionOpen = Boolean(myPredictions?.isOpen && !myPredictions?.current)
   const currentPrediction = myPredictions?.current
+  const commentaryEntries = aiOverview?.commentary || []
+  const commentaryAvailability = commentaryEntries.some(item => item.status === 'generated')
+    ? 'AI COMMENTARY ACTIVE'
+    : commentaryEntries.some(item => item.status === 'failed')
+      ? 'AI TEMPORARILY UNAVAILABLE'
+      : commentaryEntries.some(item => item.status === 'pending' || item.status === 'generating')
+        ? 'GENERATING COMMENTARY'
+        : 'AWAITING FIRST DELIVERY'
 
   return (
     <section className="day-four feature-card" aria-label="Match fan features">
@@ -358,7 +429,73 @@ export default function MatchDayFour({ matchId }) {
           )}
         </div>
       )}
-      <footer className="day-four-footer"><TrendingUp size={14} /> Predictions are scored only after the over is complete.</footer>
+      {activeTab === 'ai' && (
+        <div className="day-four-panel ai-match-panel" role="tabpanel">
+          <div className="ai-match-heading">
+            <div><Sparkles size={17} /><strong>AI match centre</strong></div>
+            <span>{commentaryAvailability}</span>
+          </div>
+          <section aria-label="AI ball-by-ball commentary" className="ai-commentary-list">
+            <h3>Ball-by-ball commentary</h3>
+            {aiOverview?.commentary?.length ? aiOverview.commentary.slice(-5).reverse().map(item => (
+              <article className="ai-commentary-item" key={`${item.innings}-${item.seq}`}>
+                <small>INNINGS {item.innings} · {item.overNumber + 1}.{item.ballNumber}</small>
+                <p>{item.status === 'generated' ? item.text : item.status === 'failed' ? 'AI commentary is temporarily unavailable for this delivery.' : item.status === 'unavailable' ? 'AI commentary is not available for this delivery.' : 'Generating commentary…'}</p>
+              </article>
+            )) : <p className="day-four-muted">Commentary will appear after the next persisted delivery.</p>}
+          </section>
+          <section className="ai-summary" aria-label="AI innings summary">
+            <h3>Innings highlights</h3>
+            {aiOverview?.summaries?.some(item => item.status === 'generated') ? (
+              aiOverview.summaries.filter(item => item.status === 'generated').map(item => (
+                <div className="ai-summary-innings" key={item.innings}>
+                  <strong>Innings {item.innings}</strong>
+                  <ol>{item.highlights.map((highlight, index) => <li key={`${index}-${highlight}`}>{highlight}</li>)}</ol>
+                </div>
+              ))
+            ) : aiOverview?.summaries?.some(item => ['failed', 'unavailable'].includes(item.status)) ? (
+              <p className="day-four-muted">A three-highlight summary is not available for this innings.</p>
+            ) : aiOverview?.summaries?.some(item => item.status === 'generating') ? (
+              <p className="day-four-muted" role="status">Selecting three verified innings highlights…</p>
+            ) : (
+              <p className="day-four-muted">The verified innings summary is generated when the innings is complete.</p>
+            )}
+          </section>
+          <section className="ai-ask" aria-label="Ask the match">
+            <h3>Ask the Match</h3>
+            {user ? (
+              <>
+                <div className="ai-suggestions">
+                  {AI_SUGGESTIONS.map(question => (
+                    <button type="button" key={question} disabled={aiLoading} onClick={() => setAiQuestion(question)}>{question}</button>
+                  ))}
+                </div>
+                <div className="ai-conversation" aria-live="polite">
+                  {aiConversation.map((message, index) => (
+                    <p className={`ai-message ${message.role}`} key={`${index}-${message.text}`}>
+                      <strong>{message.role === 'user' ? 'You' : 'Match AI'}</strong>{message.text}
+                    </p>
+                  ))}
+                  {aiLoading && <p className="day-four-muted" role="status">Checking verified match data…</p>}
+                </div>
+                <form className="chat-compose" onSubmit={askMatch}>
+                  <label className="sr-only" htmlFor={`ask-match-${matchId}`}>Ask a question about this match</label>
+                  <input
+                    id={`ask-match-${matchId}`}
+                    maxLength={300}
+                    value={aiQuestion}
+                    placeholder="Ask about saved match statistics…"
+                    onChange={event => setAiQuestion(event.target.value)}
+                  />
+                  <span>{aiQuestion.length}/300</span>
+                  <button type="submit" disabled={!aiQuestion.trim() || aiLoading} aria-label="Ask the match"><Send size={16} /></button>
+                </form>
+              </>
+            ) : <p className="day-four-muted">Sign in to ask questions about verified match data.</p>}
+          </section>
+        </div>
+      )}
+      <footer className="day-four-footer"><TrendingUp size={14} /> Match updates and AI insights use persisted delivery data.</footer>
     </section>
   )
 }

@@ -20,6 +20,12 @@ export const matchService = {
   timeline: async (matchId, config) => (
     await api.get(`/api/matches/${encodeURIComponent(matchId)}/timeline`, config)
   ).data.events,
+  ai: async (matchId, config) => (
+    await api.get(`/api/matches/${encodeURIComponent(matchId)}/ai`, config)
+  ).data,
+  ask: async (matchId, question, config) => (
+    await api.post(`/api/matches/${encodeURIComponent(matchId)}/ask`, { question }, config)
+  ).data.answer,
   history: async config => (await api.get('/api/matches/history', config)).data.matches,
   predictions: async (matchId, config) => (
     await api.get(`/api/matches/${encodeURIComponent(matchId)}/predictions`, config)

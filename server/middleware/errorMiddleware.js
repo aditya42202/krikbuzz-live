@@ -21,6 +21,8 @@ export function errorMiddleware(error, req, res, next) {
   res.status(status).json({
     message: status === 403
       ? 'Origin is not allowed'
+      : status === 429
+        ? 'AI request limit reached. Try again later.'
       : status === 503
         ? 'Service is temporarily unavailable'
         : 'Internal server error',

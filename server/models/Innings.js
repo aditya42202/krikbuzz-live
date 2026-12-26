@@ -17,6 +17,13 @@ const inningsSchema = new mongoose.Schema({
   currentStriker: { type: String, default: 'Batter 1' },
   currentNonStriker: { type: String, default: 'Batter 2' },
   lastProcessedSeq: { type: Number, min: 0, default: 0 },
+  aiSummaryStatus: {
+    type: String,
+    enum: ['pending', 'generating', 'generated', 'failed', 'unavailable'],
+    default: 'pending',
+  },
+  aiSummaryHighlights: { type: [String], default: [] },
+  aiSummaryGeneratedAt: { type: Date, default: null },
 }, { timestamps: true })
 
 inningsSchema.index({ matchId: 1, inningsNumber: 1 }, { unique: true })

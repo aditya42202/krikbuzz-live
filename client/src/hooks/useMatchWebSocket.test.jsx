@@ -107,9 +107,11 @@ describe('useMatchWebSocket', () => {
     act(() => sockets[0].open())
     act(() => {
       sockets[0].receive({ type: 'chat', matchId: 'demo', message: { id: 'm1' } })
+      sockets[0].receive({ type: 'ai_commentary', matchId: 'demo', seq: 12, commentary: 'A grounded line.' })
+      sockets[0].receive({ type: 'ai_summary', matchId: 'demo', innings: 1, highlights: [] })
       sockets[0].receive(ballEvent(13))
     })
-    expect(screen.getByTestId('match-events').textContent).toBe('1')
+    expect(screen.getByTestId('match-events').textContent).toBe('3')
     expect(screen.getByTestId('events').textContent).toBe('1')
     expect(screen.getByTestId('sequence').textContent).toBe('13')
     expect(sockets[0].closeCode).toBe(null)

@@ -2,12 +2,13 @@
 
 Krikbuzz Live is a React and Express cricket match centre. Day 1 provides fan signup and login, JWT sessions, protected routes, and administrator authorization. Day 2 adds persisted match/innings/ball data, a demo simulator, scoring APIs, and the live scoreboard. Day 3 adds native `ws` match subscriptions, persisted-ball broadcasts, ordered replay on reconnect, and dashboard connection status.
 
-Day 4 adds over predictions, prediction scoring, a match leaderboard, and moderated fan chat. Day 5 AI commentary and Ask the Match are not included.
+Day 4 adds over predictions, prediction scoring, a match leaderboard, and moderated fan chat. Day 5 adds asynchronous Gemini ball commentary, a persisted innings-summary selector, and authenticated Ask the Match grounded in database-derived scorecard facts.
 
 ## Technology
 
 - Frontend: React, Vite, React Router, Axios, Lucide React
 - Backend: Node.js, Express, MongoDB, Mongoose, JWT, bcryptjs, `ws`
+- AI: Google Gemini API, accessed only by the backend through its official `generateContent` endpoint
 - Backend tests: Node's built-in test runner
 
 ## Installation
@@ -19,10 +20,12 @@ cd D:\krikbuzz-live
 npm install
 npm install --prefix client
 npm install --prefix server
-Copy-Item .env.example server\.env
+Copy-Item server\.env.example server\.env
 ```
 
 Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required for the API to start. The API does not listen until MongoDB is connected and required indexes and demo data are initialized. Initial MongoDB connection failures are retried. Do not commit `server\.env` or real credentials.
+
+`GEMINI_API_KEY` is required for live Gemini features; the match simulator and non-AI match APIs can run without it. `VITE_API_URL` is a frontend build-time setting that should point to the deployed API origin; the WebSocket client derives `wss://` when that URL uses HTTPS. Production must also set `CLIENT_URL` to the exact frontend origin(s) and configure MongoDB network access and credentials.
 
 ## Configuration
 
@@ -42,11 +45,14 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 | `DEMO_TEAM_A` | `India` | Demo match team A |
 | `DEMO_TEAM_B` | `Australia` | Demo match team B |
 | `DEMO_VENUE` | `Krikbuzz Demo Ground` | Demo match venue |
-| `CHAT_MODERATION_URL` | — | OpenAI-compatible chat-completions base URL used by server-side moderation |
-| `CHAT_MODERATION_API_KEY` | — | Provider API key; never sent to the browser |
-| `CHAT_MODERATION_MODEL` | `gemini-2.5-flash` | Moderation model supported by the configured endpoint |
+| `AI_PROVIDER` | `gemini` | Only `gemini` is supported |
+| `GEMINI_API_KEY` | — | Server-side Google Gemini API key shared by moderation, commentary, Ask the Match, and innings summaries |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name |
+| `AI_DAILY_REQUEST_LIMIT` | `100` | Shared per-UTC-day request budget stored in MongoDB; set at or below the quota available to the Google project |
+| `CHAT_MODERATION_API_KEY` | — | Optional legacy fallback for `GEMINI_API_KEY`; do not duplicate the key |
+| `CHAT_MODERATION_MODEL` | — | Optional legacy model fallback for `GEMINI_MODEL` |
 
-For Google Gemini's OpenAI-compatible endpoint, use `https://generativelanguage.googleapis.com/v1beta/openai` as `CHAT_MODERATION_URL`. Configure its API key and a supported model on the server. Moderation is fail-closed: missing configuration, provider errors, timeouts, or malformed responses prevent messages from being saved and return HTTP 503. Rejected messages return HTTP 422 and are neither stored nor broadcast.
+The backend calls Google's official `generateContent` REST API at `generativelanguage.googleapis.com`; it does not use an OpenAI-compatible endpoint or another AI provider. Configure one `GEMINI_API_KEY` on the server. Chat moderation is fail-closed: missing configuration, request-budget exhaustion, provider errors, timeouts, or malformed responses prevent messages from being saved and return HTTP 503. Rejected messages return HTTP 422 and are neither stored nor broadcast. Gemini's free-tier limits depend on model, region, account, and may change; choose `AI_DAILY_REQUEST_LIMIT` to fit the currently available Google quota. The app does not switch models or providers when the limit is reached.
 
 Example weights override:
 
@@ -90,6 +96,8 @@ The API listens at `http://localhost:5000`; Vite serves the frontend at `http://
 | GET | `/api/matches/:id/players` | Public | Return current batter, bowler, partnership, target, and required-rate data |
 | GET | `/api/matches/:id/overs` | Public | Return persisted delivery summaries grouped by innings and over |
 | GET | `/api/matches/:id/timeline` | Public | Return chronological boundary, wicket, over, innings, and match events |
+| GET | `/api/matches/:id/ai` | Public | Return persisted AI commentary and innings-summary status/highlights |
+| POST | `/api/matches/:id/ask` | Authenticated | Ask a match-statistics question (3–300 characters; 5 requests per user per minute) |
 | GET | `/api/matches/history` | Public | Return completed matches and innings summaries without replacing historical records |
 | POST | `/api/matches/:id/predictions` | Fan | Submit one prediction (`innings`, zero-based `over`, `bucket`: `0-5`, `6-10`, or `11+`) before the over starts |
 | GET | `/api/matches/:id/predictions` | Fan | Return the authenticated fan's match prediction history |
@@ -106,6 +114,8 @@ The API listens at `http://localhost:5000`; Vite serves the frontend at `http://
 Prediction submission example: `POST /api/matches/demo/predictions` with `{"innings":1,"over":5,"bucket":"6-10"}`. The response includes the persisted pick and its `locked` status; `points` is assigned only after that over completes. `GET /predictions/me` reports `isOpen`, `currentInnings`, `upcomingOver`, the current pick, and recent picks. Chat submission uses `{"text":"What a fantastic over!"}`; accepted messages return the persisted `id`, `userId`, display `name`, `text`, and `createdAt`. Chat history returns `{ "messages": [], "nextCursor": null }`.
 
 The balls endpoint responds with `{ "balls": [...] }`. Each entry includes `seq`, `innings`, `overNumber`, `ballNumber`, batter/bowler, batter runs, extras, total runs, wicket details, legality, commentary, and timestamp. `since` defaults to `0` and must be a non-negative integer. `limit` must be an integer from 1 to 500; clients can continue from the last returned sequence.
+
+The AI overview retains the most recent 12 delivery commentary states and each innings' summary state. Commentary status can be `pending`, `generating`, `generated`, `failed`, or `unavailable` for older deliveries that predate AI. A completed innings receives exactly three persisted, evidence-backed highlights when at least three distinct highlights can be derived; otherwise its summary is `unavailable`. Ask the Match accepts `{"question":"Who is the highest scorer?"}` and returns `{ "answer": "..." }`. It uses Gemini only to select among server-derived, verified fact options; unsupported categories and facts absent from stored records receive explicit unavailable responses. The backend returns no free-form model answer that could add unverified statistics.
 
 Signup and login retain the `{ "token": "...", "user": { "id": "...", "name": "...", "email": "...", "role": "fan" } }` response and also set an HttpOnly, SameSite=Strict refresh cookie. Access tokens default to a 15-minute lifetime; refresh tokens are random, stored only as hashes, rotated on refresh, and expire after 30 days. Logout increments the user's token version, invalidating previously issued access tokens, and clears the refresh cookie. The browser retries an expired authorized request after a successful refresh. Password hashes and refresh-token data are excluded from user responses.
 
@@ -145,18 +155,20 @@ Ball frames retain their persisted sequence format:
 
 The simulator publishes only after MongoDB persistence and scoreboard processing succeed. On connection the server registers the subscriber before reading the match checkpoint, replays persisted balls after `since` in ascending sequence pages, buffers concurrent live events, then flushes them in sequence order. Auxiliary `chat`, `prediction_locked`, `prediction_result`, and `leaderboard_update` events are match-scoped and do not have or modify a ball sequence number. Only server code can publish trusted events. Slow clients are disconnected when their send buffer or replay buffer exceeds its bound; periodic ping/pong closes stale connections. Dashboard clients reconnect with exponential backoff (500 ms initial delay, capped at 15 seconds) and resume at the last processed ball sequence.
 
-Other frames are match-scoped live updates and are not part of ball replay:
+Other frames are match-scoped live updates and are not part of ball replay; the AI commentary `seq` identifies its related persisted ball but does not advance replay state:
 
 ```json
 { "type": "chat", "matchId": "demo", "message": { "id": "...", "userId": "...", "name": "Fan", "text": "Great match!", "createdAt": "..." } }
 { "type": "prediction_locked", "matchId": "demo", "innings": 1, "over": 0 }
 { "type": "prediction_result", "matchId": "demo", "innings": 1, "over": 0, "actualRuns": 8 }
 { "type": "leaderboard_update", "matchId": "demo", "leaderboard": [] }
+{ "type": "ai_commentary", "matchId": "demo", "seq": 101, "innings": 1, "overNumber": 10, "ballNumber": 2, "commentary": "Four runs from the delivery.", "status": "generated" }
+{ "type": "ai_summary", "matchId": "demo", "innings": 1, "highlights": ["... three verified highlights ..."] }
 ```
 
 Predictions cannot be edited or duplicated. The unique database index on `(userId, matchId, innings, over)` rejects duplicate picks. An over starts at its first persisted delivery; total runs for scoring sum each delivery's `totalRuns` (including wides and no-balls). Exact bucket matches earn 10 points, an adjacent bucket earns 3, and a non-adjacent bucket earns 0. Points are written once with a compare-and-set status transition after the over ends. Leaderboard ties are broken by exact predictions, then correct predictions, then stable user ID order. Accuracy uses completed predictions.
 
-Chat moderation runs before persistence using the configured OpenAI-compatible LLM endpoint. MongoDB stores each user's recent moderation-approved message timestamps atomically, so the five-message rolling 10-second limit survives refreshes and server restarts.
+Chat moderation, commentary, Ask the Match, and summary highlight selection all use the same official Gemini service. MongoDB stores each user's recent moderation-approved message timestamps atomically, so the five-message rolling 10-second chat limit survives refreshes and server restarts. AI request usage is counted atomically per UTC day in MongoDB; bounded retries, a request timeout, a shared budget, and a question-response cache help limit excess requests. The live ball is broadcast immediately after persistence and scoreboard processing; AI generation runs separately and publishes a later `ai_commentary` or `ai_summary` event. A Gemini failure does not interrupt scoring or ball delivery. AI commentary and summary states are persisted with their delivery/innings.
 
 ## Cricket scoring
 
@@ -179,7 +191,7 @@ npm run build
 npm run lint --prefix client
 ```
 
-Backend tests exercise authentication, refresh rotation/logout invalidation, login throttling, role guards, scoring rules, persisted-ball analytics, simulator retry/idempotency, Day 4 prediction and moderation behavior, and WebSocket validation, broadcast, replay, race handling, and ten-client fan-out. Frontend tests exercise hook connection states, sequence-isolated auxiliary events, reconnect and cleanup, plus dashboard score/feed updates. MongoDB-backed integration tests still require a dedicated test database.
+Backend tests exercise authentication, refresh rotation/logout invalidation, login throttling, role guards, scoring rules, persisted-ball analytics, simulator retry/idempotency, predictions, moderation, AI grounding, and WebSocket validation, broadcast, replay, race handling, and concurrent fan-out. Frontend tests exercise hook connection states, AI and other sequence-isolated events, reconnect and cleanup, and match-centre views. MongoDB-backed integration tests still require a dedicated test database.
 
 With the API running and MongoDB configured:
 
@@ -200,4 +212,4 @@ Sign in as an administrator to control the simulator. The dashboard initializes 
 - Password reset delivery is not implemented because no trusted email delivery provider is configured.
 - Analytics charts and partnerships are derived from persisted balls; the wagon wheel explicitly remains unavailable because shot directions are not recorded. 50/100/500-client load runs are not implemented or verified. WebSocket send latency is server-side send-callback timing, not an end-client acknowledgement measurement.
 - Database-backed runtime checks require a configured MongoDB test or development deployment; they were not run as part of the local test suite.
-- Predictions, leaderboard data, fan chat, and AI commentary are not implemented.
+- Gemini output selection and commentary depend on Google API availability and the configured shared daily request budget; existing historical balls without AI status remain marked unavailable and are not backfilled automatically.

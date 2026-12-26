@@ -16,8 +16,8 @@
 - `client/src/hooks/useMatchWebSocket.js`: native WebSocket subscription, ordered event validation/deduplication, sequence-gap recovery, and exponential reconnect
 - `client/src/pages/LiveMatches.jsx`: match list based on backend match records
 - `client/src/pages/Scorecard.jsx`: historical or current innings scorecards and over delivery details
-- `client/src/components/layout/MatchDayFour.jsx`: scorecard-integrated predictions, match leaderboard, and fan chat tabs
-- `client/src/components/layout/match-day-four.css`: responsive styling for Day 4 match-centre features
+- `client/src/components/layout/MatchDayFour.jsx`: scorecard-integrated predictions, match leaderboard, fan chat, Gemini commentary, innings highlights, and Ask the Match
+- `client/src/components/layout/match-day-four.css`: responsive styling for match-centre and AI features
 - `client/src/pages/MatchHistory.jsx`: completed match records and innings summaries
 - `client/src/pages/AdminPanel.jsx`: backend monitoring, account status management, and protected simulator controls
 - `client/src/App.css`: landing, dashboard, match centre, authentication, and profile styles
@@ -32,13 +32,16 @@ The dashboard loads its initial state from `GET /api/matches` and persisted anal
 - `server/models/User.js`: accounts and password hashing
 - `server/models/Match.js`: match identity, teams, venue, innings/scoreboard state, and simulator sequence checkpoint
 - `server/models/Innings.js`: innings score, legal-ball count, run rate, extras, batter strike state, target, and processing checkpoint
-- `server/models/Ball.js`: immutable persisted delivery records with unique `(matchId, seq)` index
+- `server/models/Ball.js`: persisted delivery records with unique `(matchId, seq)` index and independently updated AI commentary status
 - `server/models/Prediction.js`: per-user/per-over picks with a unique `(userId, matchId, innings, over)` index and scored points
 - `server/models/ChatMessage.js`: moderation-approved chat messages with a match/time pagination index
 - `server/models/ChatRateLimit.js`: per-user sliding-window message timestamps updated atomically in MongoDB
+- `server/models/AiUsage.js`: globally shared per-UTC-day Gemini request budget
+- `server/models/AiRateLimit.js`: per-user Ask the Match sliding-window limit
 - `server/controllers/authController.js`: signup, login, logout, and profile behavior
 - `server/controllers/matchController.js`: match list, persisted delivery history/analytics, and simulator control
 - `server/controllers/fanMatchController.js`: prediction, leaderboard, and chat API request handling
+- `server/controllers/aiMatchController.js`: AI overview and authenticated match-question API request handling
 - `server/controllers/adminController.js`: admin-only monitoring and account status management
 - `server/routes/authRoutes.js`: authentication endpoints
 - `server/routes/healthRoutes.js`: health endpoint
@@ -53,12 +56,14 @@ The dashboard loads its initial state from `GET /api/matches` and persisted anal
 - `server/services/scoreboardService.js`: idempotent innings and match checkpoint advancement
 - `server/services/predictionService.js`: immutable predictions, score-once point allocation, and private-field-safe ranking aggregation
 - `server/services/chatService.js`: atomic persistent rate limiting, moderated chat persistence, and history pagination
-- `server/services/moderationService.js`: fail-closed, timeout-bounded OpenAI-compatible LLM moderation adapter
+- `server/services/moderationService.js`: fail-closed chat moderation through the shared Gemini service
+- `server/services/geminiService.js`: official Gemini `generateContent` client, shared daily budget, bounded retries, and timeout
+- `server/services/aiMatchService.js`: fact-grounded questions, asynchronous per-ball commentary, and three-highlight innings summaries
 - `server/services/matchAnalytics.js`: scorecards, player figures, over summaries, and chronological events derived from persisted balls
 - `server/utils/cricketRules.js`: shared legal-delivery, over, strike, innings-end, and run-rate calculations
 - `server/utils/ballGenerator.js`: configurable weighted delivery outcomes and commentary text
 - `server/websocket/websocketServer.js`: same-HTTP-server `/ws` upgrades, origin/match/sequence validation, read-only subscriptions, per-match connection registry, heartbeat, bounded backpressure, persisted ball replay, and sequence-independent match events
-- `server/tests`: unit tests for authentication, authorization, cricket rules, API health/CORS, simulator retry/idempotency, WebSocket replay/broadcast, race handling, and concurrent clients
+- `server/tests`: unit tests for authentication, authorization, cricket rules, Gemini AI grounding, API health/CORS, simulator retry/idempotency, WebSocket replay/broadcast, race handling, and concurrent clients
 
 ## Demo simulator and persistence
 
@@ -68,7 +73,7 @@ Startup resumes the latest live demo match and its current innings without reset
 
 The simulator reserves the next sequence from the match's persisted `lastBallSeq`. It first looks for an already-saved ball at that sequence, then creates a delivery only if none exists. The ball's `(matchId, seq)` unique index prevents duplicates. Scoreboard updates advance the innings and match sequence checkpoints only after the ball has been persisted. Only after scoring succeeds does the simulator hand the persisted Ball document to the WebSocket broadcaster. If saving/scoring fails, the scheduler retries without publishing the unprocessed ball; a ball already written to MongoDB is reused. Database errors are logged once per failure streak rather than causing the simulator to spin up additional workers.
 
-The WebSocket server attaches to the existing HTTP server. A subscription is registered before the replay checkpoint and ball pages are read. Persisted balls with `seq > since` are emitted in ascending order in pages of 500; live balls arriving during that work are buffered, sorted, and flushed after replay. Auxiliary `chat`, `prediction_locked`, `prediction_result`, and `leaderboard_update` events use a separate buffer and never modify ball sequence state. Each client suppresses already-sent ball sequence values. The per-match registry is isolated, while each slow client is independently terminated above its outbound or replay-buffer bound. Ping/pong checks run every 30 seconds; messages from clients are rejected because subscriptions are read-only.
+The WebSocket server attaches to the existing HTTP server. A subscription is registered before the replay checkpoint and ball pages are read. Persisted balls with `seq > since` are emitted in ascending order in pages of 500; live balls arriving during that work are buffered, sorted, and flushed after replay. Auxiliary chat, prediction, leaderboard, AI commentary, and AI summary events use a separate buffer and never modify ball sequence state. Each client suppresses already-sent ball sequence values. The per-match registry is isolated, while each slow client is independently terminated above its outbound or replay-buffer bound. Ping/pong checks run every 30 seconds; messages from clients are rejected because subscriptions are read-only.
 
 The endpoint accepts `GET /ws?matchId=<id>&since=<seq>`. `matchId` must identify a match and conform to `[A-Za-z0-9_-]{1,100}`; `since` defaults to zero and must be a non-negative safe integer. Browser origins are checked against `CLIENT_URL`. The subscription remains read-only; clients cannot publish server events. Persisted ball events retain sequence replay. Auxiliary match events are scoped to that match and never alter the ball sequence cursor.
 
@@ -129,7 +134,7 @@ Outcome weights can be overridden with the JSON `SIMULATOR_OUTCOME_WEIGHTS` envi
 
 ## Environment and local run
 
-Copy `.env.example` to `server/.env` and set `MONGODB_URI` and `JWT_SECRET`; optionally configure admin credentials and demo settings. Never commit secrets.
+Copy `server/.env.example` to `server/.env` and set `MONGODB_URI` and `JWT_SECRET`; optionally configure admin credentials and demo settings. Never commit secrets.
 
 From the repository root:
 
@@ -146,8 +151,6 @@ The Vite frontend is at `http://localhost:5173`; Express is at `http://localhost
 
 The match centre exposes prediction, leaderboard, and fan-chat tabs. Predictions are scored only when persisted innings data shows an over completed (or the innings ends); score transitions from `locked` to `scored` atomically so retries cannot award points twice. Wides and no-balls are included using persisted delivery totals. Leaderboard aggregation derives rankings from stored predictions and projects only user ID and display name from the user collection.
 
-Chat POSTs require an authenticated fan, pass text validation and a MongoDB-backed atomic sliding-window rate check, then call the configured moderation model before saving. Only approved messages are saved and broadcast. The adapter expects a JSON `{"approved": true|false}` response in OpenAI-compatible chat-completions content. Provider configuration: `CHAT_MODERATION_URL`, `CHAT_MODERATION_API_KEY`, and `CHAT_MODERATION_MODEL`. Missing provider credentials, timeout, transport failure, or invalid provider output is fail-closed with HTTP 503; disallowed content returns HTTP 422.
-
-This release does not implement AI commentary or Ask the Match.
+Chat POSTs require an authenticated fan, pass text validation and a MongoDB-backed atomic sliding-window rate check, then call Gemini moderation before saving. Only approved messages are saved and broadcast. The structured response must contain a boolean `approved`; missing configuration, exhausted request budget, provider errors, timeouts, or malformed output fail closed with HTTP 503; disallowed content returns HTTP 422. AI commentary, Ask the Match, and innings-summary fact selection use the same official Gemini service and MongoDB-backed daily usage budget. Ball events are broadcast before starting detached commentary generation; generated commentary and summaries are persisted and published as later match events. Ask the Match selects from server-derived fact IDs, and returned answers are the exact corresponding backend text rather than free-form model output.
 
 The simulator and WebSocket registry are process-local; there is no distributed lock or cross-instance pub/sub, so horizontal scaling is not safe yet. Scoreboard and match checkpoints are idempotent but not committed in a multi-document transaction. The concurrent-client test asserts fan-out below one second in the local test environment; it is not a production latency or memory benchmark.

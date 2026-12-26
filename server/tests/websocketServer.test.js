@@ -153,6 +153,7 @@ test('broadcasts each persisted event to same-match clients only and tracks clea
       type: 'ball', seq: 1, matchId: 'demo', innings: 1, overNumber: 0,
       ballNumber: 1, timestamp: new Date(1000).toISOString(),
       runs: 4, totalRuns: 4, wicket: false, commentary: 'Persisted delivery 1',
+      aiCommentary: '', aiCommentaryStatus: 'unavailable',
     })
     assert.equal(other.messages.length, 0)
     assert.deepEqual(harness.wss.getActiveConnections(), { demo: 2, other: 1 })
@@ -189,12 +190,20 @@ test('broadcasts auxiliary match events without changing ball sequence handling'
     harness.wss.publishPersistedBall(first)
     const chat = { type: 'chat', matchId: 'demo', message: { id: 'm1', text: 'Good over' } }
     assert.equal(harness.wss.publishMatchEvent(chat), true)
+    assert.equal(harness.wss.publishMatchEvent({
+      type: 'ai_commentary', matchId: 'demo', seq: 1, commentary: 'A verified line',
+    }), true)
+    assert.equal(harness.wss.publishMatchEvent({
+      type: 'ai_summary', matchId: 'demo', innings: 1, highlights: ['Verified highlight'],
+    }), true)
     const second = persistedBall('demo', 2)
     store.persist(second)
     harness.wss.publishPersistedBall(second)
 
-    await Promise.all([waitForMessages(matchClient, 3), waitForMessages(secondMatchClient, 3)])
-    assert.deepEqual(matchClient.messages.map(event => event.type), ['ball', 'chat', 'ball'])
+    await Promise.all([waitForMessages(matchClient, 5), waitForMessages(secondMatchClient, 5)])
+    assert.deepEqual(matchClient.messages.map(event => event.type), [
+      'ball', 'chat', 'ai_commentary', 'ai_summary', 'ball',
+    ])
     assert.deepEqual(matchClient.messages.filter(event => event.type === 'ball').map(event => event.seq), [1, 2])
     assert.deepEqual(secondMatchClient.messages, matchClient.messages)
     assert.equal(otherClient.messages.length, 0)

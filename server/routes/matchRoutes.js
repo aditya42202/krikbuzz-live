@@ -19,6 +19,7 @@ import {
   postChatMessage,
   postPrediction,
 } from '../controllers/fanMatchController.js'
+import { askAboutMatch, getMatchAI } from '../controllers/aiMatchController.js'
 import { requireAuth } from '../middleware/authMiddleware.js'
 import { requireRole } from '../middleware/roleMiddleware.js'
 
@@ -31,6 +32,8 @@ router.get('/:id/players', getMatchPlayerStatistics)
 router.get('/:id/overs', getMatchOverSummaries)
 router.get('/:id/timeline', getMatchTimeline)
 router.get('/:id/balls', getMatchBalls)
+router.get('/:id/ai', getMatchAI)
+router.post('/:id/ask', requireAuth, askAboutMatch)
 router.post('/:id/predictions', requireAuth, requireRole('fan'), postPrediction)
 router.get('/:id/predictions', requireAuth, requireRole('fan'), listPredictions)
 router.get('/:id/predictions/me', requireAuth, requireRole('fan'), getMyPredictions)

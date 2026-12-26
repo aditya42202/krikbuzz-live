@@ -17,6 +17,12 @@ const ballSchema = new mongoose.Schema({
   dismissedBatsman: { type: String, default: '' },
   isLegalDelivery: { type: Boolean, required: true, default: true },
   commentary: { type: String, default: '' },
+  aiCommentary: { type: String, default: '' },
+  aiCommentaryStatus: {
+    type: String,
+    enum: ['pending', 'generating', 'generated', 'failed', 'unavailable'],
+    default: 'pending',
+  },
   timestamp: { type: Date, default: Date.now },
 }, { timestamps: true })
 

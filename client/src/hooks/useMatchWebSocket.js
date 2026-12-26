@@ -33,7 +33,14 @@ function validBallEvent(event, matchId) {
     && typeof event.commentary === 'string'
 }
 
-const MATCH_EVENT_TYPES = new Set(['chat', 'prediction_locked', 'prediction_result', 'leaderboard_update'])
+const MATCH_EVENT_TYPES = new Set([
+  'chat',
+  'prediction_locked',
+  'prediction_result',
+  'leaderboard_update',
+  'ai_commentary',
+  'ai_summary',
+])
 
 function validMatchEvent(event, matchId) {
   return MATCH_EVENT_TYPES.has(event?.type) && event.matchId === matchId
