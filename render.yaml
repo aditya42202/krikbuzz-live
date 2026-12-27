@@ -28,7 +28,7 @@ services:
       - key: JWT_EXPIRES_IN
         value: 30m
       - key: CLIENT_URL
-        sync: false
+        value: https://krikbuzz-live-eight-rho.vercel.app
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD

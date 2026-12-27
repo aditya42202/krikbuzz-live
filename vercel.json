@@ -3,6 +3,9 @@
   "buildCommand": "npm run build --prefix client",
   "outputDirectory": "client/dist",
   "framework": "vite",
+  "env": {
+    "VITE_API_URL": "https://krikbuzz-live-5gwy.onrender.com"
+  },
   "rewrites": [
     {
       "source": "/(.*)",
