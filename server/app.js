@@ -10,9 +10,13 @@ import { errorMiddleware } from './middleware/errorMiddleware.js'
 
 export function createApp() {
   const app = express()
+  app.set('trust proxy', 1)
   const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
     .map(origin => origin.trim())
+    .map(origin => {
+      try { return new URL(origin).origin } catch { return origin }
+    })
     .filter(Boolean)
   app.use(cors({
     credentials: true,

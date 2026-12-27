@@ -18,6 +18,9 @@ function configuredOrigins() {
   return (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
     .map(origin => origin.trim())
+    .map(origin => {
+      try { return new URL(origin).origin } catch { return origin }
+    })
     .filter(Boolean)
 }
 

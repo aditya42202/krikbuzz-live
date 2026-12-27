@@ -33,6 +33,9 @@ let shutdownPromise
 function validateEnvironment() {
   if (!process.env.JWT_SECRET?.trim()) throw new Error('JWT_SECRET is required')
   if (!process.env.MONGODB_URI?.trim()) throw new Error('MONGODB_URI is required')
+  if (process.env.NODE_ENV === 'production' && !process.env.CLIENT_URL?.trim()) {
+    throw new Error('CLIENT_URL is required in production')
+  }
   if (!process.env.GEMINI_API_KEY?.trim() && !process.env.CHAT_MODERATION_API_KEY?.trim()) {
     console.warn('No Gemini API key is configured; chat moderation and Gemini features will be unavailable.')
   }
@@ -50,6 +53,9 @@ function validateEnvironment() {
   const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
     .map(origin => origin.trim())
+    .map(origin => {
+      try { return new URL(origin).origin } catch { return origin }
+    })
     .filter(Boolean)
   if (!allowedOrigins.length || allowedOrigins.some(origin => {
     try {
@@ -164,7 +170,7 @@ async function startServer() {
   }
 
   await listen()
-  console.log(`Krikbuzz Live API listening on http://localhost:${port}`)
+  console.log(`Krikbuzz Live API listening on port ${port}`)
   if (demoMatch.status === 'live') console.log('Demo match simulator is running.')
   if (additionalMatches.some(match => match.status === 'live')) {
     console.log(`Started ${additionalMatches.filter(match => match.status === 'live').length} additional live match simulators.`)

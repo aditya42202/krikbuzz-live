@@ -13,7 +13,7 @@ const INITIAL_RETRY_MS = 500
 const MAX_RETRY_MS = 15000
 
 function webSocketUrl(matchId, since) {
-  const apiUrl = new URL(API_BASE_URL)
+  const apiUrl = new URL(API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost'), typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
   apiUrl.protocol = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:'
   apiUrl.pathname = '/ws'
   apiUrl.search = new URLSearchParams({ matchId, since: String(since) }).toString()

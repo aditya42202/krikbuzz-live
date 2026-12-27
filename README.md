@@ -21,6 +21,7 @@ npm install
 npm install --prefix client
 npm install --prefix server
 Copy-Item server\.env.example server\.env
+Copy-Item client\.env.example client\.env
 ```
 
 For the documented test workflow, use Node.js 22.12+ or 24.x (verified with Node.js 24.3.0); Mongoose 9 itself requires Node.js 20.19 or later.
@@ -29,6 +30,8 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 
 `GEMINI_API_KEY` is required for live Gemini features; the match simulator and non-AI match APIs can run without it. `VITE_API_URL` is a frontend build-time setting that should point to the deployed API origin; the WebSocket client derives `wss://` when that URL uses HTTPS. Production must also set `CLIENT_URL` to the exact frontend origin(s) and configure MongoDB network access and credentials.
 
+For a cross-origin Vercel/Render deployment, set `VITE_API_URL=https://<render-api-host>` on the Vercel build and set `NODE_ENV=production` plus `CLIENT_URL=https://<vercel-host>` on Render. The backend uses `Secure; SameSite=None` refresh cookies in production, so both browser endpoints must use HTTPS.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -36,6 +39,7 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 | `PORT` | `5000` | API port |
 | `NODE_ENV` | — | Runtime environment |
 | `MONGODB_URI` | — | MongoDB connection string |
+| `MONGODB_MAX_POOL_SIZE` | `10` | MongoDB client connection-pool size |
 | `JWT_SECRET` | — | Required signing secret |
 | `JWT_EXPIRES_IN` | `15m` | Access token lifetime |
 | `CLIENT_URL` | `http://localhost:5173` | Explicit allowed browser origin(s), comma-separated when needed |

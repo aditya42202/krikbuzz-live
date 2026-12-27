@@ -12,10 +12,11 @@ const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const REFRESH_COOKIE = 'krikbuzz-refresh'
 
 function refreshCookieOptions() {
+  const production = process.env.NODE_ENV === 'production'
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: production,
+    sameSite: production ? 'none' : 'strict',
     path: '/api/auth',
     maxAge: REFRESH_TOKEN_TTL_MS,
   }

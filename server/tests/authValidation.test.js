@@ -93,6 +93,32 @@ test('signup returns a token and safe fan information', async () => {
   }
 })
 
+test('production signup uses a secure cross-site refresh cookie', async () => {
+  const originalFindOne = User.findOne
+  const originalCreate = User.create
+  const previousSecret = process.env.JWT_SECRET
+  const previousNodeEnv = process.env.NODE_ENV
+  process.env.JWT_SECRET = 'test-secret-for-auth-contract'
+  process.env.NODE_ENV = 'production'
+  User.findOne = async () => null
+  User.create = async user => ({ ...user, _id: 'fan-id' })
+  try {
+    const response = responseHarness()
+    await signup({
+      body: { name: 'Fan User', email: 'fan@example.com', password: 'secure-password' },
+    }, response, error => { throw error })
+    assert.equal(response.cookieValue.options.secure, true)
+    assert.equal(response.cookieValue.options.sameSite, 'none')
+  } finally {
+    User.findOne = originalFindOne
+    User.create = originalCreate
+    if (previousSecret === undefined) delete process.env.JWT_SECRET
+    else process.env.JWT_SECRET = previousSecret
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = previousNodeEnv
+  }
+})
+
 test('signup returns conflict for an already registered email', async () => {
   const originalFindOne = User.findOne
   const originalCreate = User.create
