@@ -70,3 +70,27 @@ test('API rejects browser origins outside the configured allowlist', async () =>
     else process.env.CLIENT_URL = previousClientUrl
   }
 })
+
+test('CORS preflight allows deployed and local origins', async () => {
+  await withServer(async baseUrl => {
+    for (const origin of [
+      'https://krikbuzz-live-eight-rho.vercel.app',
+      'http://localhost:5173',
+    ]) {
+      const response = await fetch(`${baseUrl}/api/auth/signup`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type, Authorization',
+        },
+      })
+      assert.equal(response.status, 204)
+      assert.equal(response.headers.get('access-control-allow-origin'), origin)
+      assert.equal(response.headers.get('access-control-allow-credentials'), 'true')
+      assert.match(response.headers.get('access-control-allow-methods'), /POST/)
+      assert.match(response.headers.get('access-control-allow-headers'), /Content-Type/i)
+      assert.match(response.headers.get('access-control-allow-headers'), /Authorization/i)
+    }
+  })
+})

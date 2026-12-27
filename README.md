@@ -32,6 +32,14 @@ Set local values in `server\.env`. `JWT_SECRET` and `MONGODB_URI` are required f
 
 For a cross-origin Vercel/Render deployment, set `VITE_API_URL=https://<render-api-host>` on the Vercel build and set `NODE_ENV=production` plus `CLIENT_URL=https://<vercel-host>` on Render. The backend uses `Secure; SameSite=None` refresh cookies in production, so both browser endpoints must use HTTPS.
 
+For this deployment, use these exact environment variables:
+
+- Vercel: `VITE_API_URL=https://krikbuzz-live-5gwy.onrender.com`
+- Render: `CLIENT_URL=https://krikbuzz-live-eight-rho.vercel.app,http://localhost:5173`
+- Render: `NODE_ENV=production`
+
+After changing Vercel environment variables, trigger a new deployment. The `VITE_API_URL` value is compiled into the Vite bundle, so a redeployment is required.
+
 ## Configuration
 
 | Variable | Default | Description |

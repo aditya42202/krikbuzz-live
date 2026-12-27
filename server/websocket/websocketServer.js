@@ -15,8 +15,11 @@ const MATCH_EVENT_TYPES = new Set(['chat', 'prediction_locked', 'prediction_resu
 let activeWebSocketServer = null
 
 function configuredOrigins() {
-  return (process.env.CLIENT_URL || 'http://localhost:5173')
-    .split(',')
+  return [
+    'https://krikbuzz-live-eight-rho.vercel.app',
+    'http://localhost:5173',
+    ...(process.env.CLIENT_URL || '').split(','),
+  ]
     .map(origin => origin.trim())
     .map(origin => {
       try { return new URL(origin).origin } catch { return origin }
