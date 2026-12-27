@@ -2,7 +2,17 @@ import AiUsage from '../models/AiUsage.js'
 
 const DEFAULT_DAILY_LIMIT = 100
 const DEFAULT_TIMEOUT_MS = 8000
-const MAX_ATTEMPTS = 3
+const MAX_ATTEMPTS = 2
+const quotaCooldownUntil = new Map()
+
+function utcMidnight() {
+  const now = new Date()
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).getTime()
+}
+
+function shortQuotaCooldown() {
+  return Date.now() + (15 * 60 * 1000)
+}
 
 function createServiceError(message, status = 503) {
   const error = new Error(message)
@@ -68,6 +78,10 @@ export async function generateGeminiText(prompt, {
   wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
 } = {}) {
   const { apiKey, model, compatibilityUrl } = readConfig()
+  const cooldownUntil = quotaCooldownUntil.get(model)
+  if (cooldownUntil && cooldownUntil > Date.now()) {
+    throw createServiceError('Gemini daily request quota is exhausted', 429)
+  }
   const endpoint = compatibilityUrl
     ? `${compatibilityUrl}/chat/completions`
     : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
@@ -110,12 +124,20 @@ export async function generateGeminiText(prompt, {
     }
 
     if (response.ok) break
-    if (![429, 500, 502, 503, 504].includes(response.status) || attempt === MAX_ATTEMPTS - 1) {
+    if (response.status === 429) {
+      let detail = ''
+      try { detail = await response.text() } catch {}
+      const exhausted = /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(detail)
+      quotaCooldownUntil.set(model, exhausted ? utcMidnight() : shortQuotaCooldown())
       throw createServiceError(
-        response.status === 429
-          ? 'Gemini request limit is temporarily unavailable'
-          : 'Gemini AI is temporarily unavailable',
-        response.status === 429 ? 429 : 503,
+        exhausted ? 'Gemini daily request quota is exhausted' : 'Gemini request limit is temporarily unavailable',
+        429,
+      )
+    }
+    if (![500, 502, 503, 504].includes(response.status) || attempt === MAX_ATTEMPTS - 1) {
+      throw createServiceError(
+        'Gemini AI is temporarily unavailable',
+        503,
       )
     }
     await wait(retryDelay(response, attempt))

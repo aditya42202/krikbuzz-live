@@ -26,6 +26,7 @@ const port = Number(process.env.PORT || 5000)
 const app = createApp()
 const server = http.createServer(app)
 let webSocketServer
+let aiRetryTimer
 let shuttingDown = false
 let shutdownPromise
 
@@ -140,6 +141,21 @@ async function startServer() {
       })
     }
   })
+  aiRetryTimer = setInterval(() => {
+    if (shuttingDown) return
+    void Ball.find({
+      aiCommentaryStatus: { $in: ['failed', 'unavailable'] },
+    }).sort({ updatedAt: -1 }).limit(12).lean().then(balls => {
+      for (const ball of balls) {
+        void generateBallCommentary(ball, { publish: publishMatchEvent }).catch(error => {
+          console.error(`AI commentary retry failed for match ${ball.matchId} ball ${ball.seq} (${error.status || 500}).`)
+        })
+      }
+    }).catch(error => {
+      console.error(`Could not find AI commentary to retry: ${error.message || 'Unknown failure'}`)
+    })
+  }, 60_000)
+  aiRetryTimer.unref?.()
   const demoMatch = await initializeDemoMatch()
   const additionalMatches = await initializeAdditionalMatches()
   if (demoMatch.status === 'live') startSimulator(demoMatch.matchId)
@@ -160,6 +176,7 @@ async function shutdown(signal) {
   shuttingDown = true
   shutdownPromise = (async () => {
     console.log(`Received ${signal}; shutting down.`)
+    if (aiRetryTimer) clearInterval(aiRetryTimer)
     stopAllSimulators()
     if (webSocketServer) await closeWebSocketServer(webSocketServer, server)
     if (server.listening) {

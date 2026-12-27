@@ -165,7 +165,7 @@ export default function MatchDayFour({ matchId, initialTab = 'predictions' }) {
     const timer = window.setInterval(() => {
       void loadCurrentState()
       void loadAIOverview()
-    }, 5000)
+    }, 10000)
     return () => window.clearInterval(timer)
   }, [isFan, loadAIOverview, loadChat, loadCurrentState, loadLeaderboard])
 

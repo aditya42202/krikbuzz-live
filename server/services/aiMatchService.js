@@ -9,6 +9,8 @@ const ASK_WINDOW_MS = 60_000
 const ASK_LIMIT = 5
 const COMMENTARY_LENGTH = 240
 const answerCache = new Map()
+const ballCommentaryCache = new Map()
+const BALL_COMMENTARY_CACHE_LIMIT = 500
 
 function parseJson(text) {
   const parsed = JSON.parse(text)
@@ -366,8 +368,9 @@ export async function generateBallCommentary(ball, {
   generate = generateGeminiText,
   publish,
 } = {}) {
+  const cacheKey = `${ball.matchId}:${ball.innings}:${ball.overNumber}:${ball.ballNumber}`
   const claimed = await models.Ball.findOneAndUpdate(
-    { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: { $in: ['pending', null] } },
+    { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: { $in: ['pending', 'failed', 'unavailable', null] } },
     { $set: { aiCommentaryStatus: 'generating' } },
     { returnDocument: 'after' },
   ).lean()
@@ -405,6 +408,27 @@ export async function generateBallCommentary(ball, {
       recentCommentary: recent.map(item => item.aiCommentary).filter(Boolean),
     }
     const options = commentaryOptions(ball)
+    const cached = ballCommentaryCache.get(cacheKey)
+    if (cached) {
+      const updated = await models.Ball.findOneAndUpdate(
+        { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: 'generating' },
+        { $set: { aiCommentary: cached, aiCommentaryStatus: 'generated' } },
+        { returnDocument: 'after' },
+      ).lean()
+      if (updated) {
+        await publish?.({
+          type: 'ai_commentary',
+          matchId: ball.matchId,
+          seq: ball.seq,
+          innings: ball.innings,
+          overNumber: ball.overNumber,
+          ballNumber: ball.ballNumber,
+          commentary: cached,
+          status: 'generated',
+        })
+      }
+      return { status: updated ? 'generated' : 'not_claimed', commentary: cached }
+    }
     const selection = parseJson(await generate(JSON.stringify({
       persistedDelivery: facts,
       recentCommentary: facts.recentCommentary,
@@ -418,6 +442,10 @@ export async function generateBallCommentary(ball, {
     const commentary = options.find(option => option.id === selection.commentaryId)?.text
     if (!commentary || commentary.length > COMMENTARY_LENGTH) {
       throw new TypeError('Gemini returned invalid ball commentary selection')
+    }
+    ballCommentaryCache.set(cacheKey, commentary)
+    if (ballCommentaryCache.size > BALL_COMMENTARY_CACHE_LIMIT) {
+      ballCommentaryCache.delete(ballCommentaryCache.keys().next().value)
     }
     const updated = await models.Ball.findOneAndUpdate(
       { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: 'generating' },
@@ -438,11 +466,23 @@ export async function generateBallCommentary(ball, {
     }
     return { status: updated ? 'generated' : 'not_claimed', commentary }
   } catch (error) {
+    const options = commentaryOptions(ball)
+    const fallback = options[0]?.text || `${ball.bowler} to ${ball.batsman}, ${ball.wicket ? 'wicket taken' : `${ball.totalRuns} runs scored`}.`
     await models.Ball.updateOne(
       { matchId: ball.matchId, seq: ball.seq, aiCommentaryStatus: 'generating' },
-      { $set: { aiCommentaryStatus: 'failed' } },
+      { $set: { aiCommentary: fallback, aiCommentaryStatus: 'unavailable' } },
     )
-    throw error
+    await publish?.({
+      type: 'ai_commentary',
+      matchId: ball.matchId,
+      seq: ball.seq,
+      innings: ball.innings,
+      overNumber: ball.overNumber,
+      ballNumber: ball.ballNumber,
+      commentary: fallback,
+      status: 'fallback',
+    })
+    return { status: 'fallback', commentary: fallback }
   }
 }
 

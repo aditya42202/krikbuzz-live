@@ -196,6 +196,33 @@ test('stores and publishes commentary only after it has been generated', async (
   assert.equal(duplicateCalls, 0)
 })
 
+test('publishes predefined fallback commentary when Gemini fails', async () => {
+  const events = []
+  let write
+  const ball = { ...balls[0], matchId: 'fallback-test', aiCommentaryStatus: 'pending' }
+  const models = {
+    Match: { findOne: () => query(match) },
+    Innings: { findOne: () => query(innings) },
+    Ball: {
+      find: () => query([]),
+      updateOne: async (filter, update) => { write = update.$set },
+      findOneAndUpdate: (filter, update) => {
+        if (update.$set.aiCommentaryStatus === 'generating') return query(ball)
+        return query({ ...ball, ...update.$set })
+      },
+    },
+  }
+  const result = await generateBallCommentary(ball, {
+    models,
+    generate: async () => { throw new Error('Gemini unavailable') },
+    publish: async event => events.push(event),
+  })
+  assert.equal(result.status, 'fallback')
+  assert.equal(write.aiCommentaryStatus, 'unavailable')
+  assert.equal(write.aiCommentary, result.commentary)
+  assert.equal(events[0].status, 'fallback')
+})
+
 test('uses the official Gemini generateContent endpoint and reserves daily usage', async () => {
   const previous = {
     key: process.env.GEMINI_API_KEY,
@@ -303,6 +330,33 @@ test('stops cleanly when the shared daily Gemini request budget is exhausted', a
       { status: 429 },
     )
     assert.equal(fetchCalls, 0)
+  } finally {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = previousKey
+  }
+})
+
+test('does not retry a Gemini 429 response', async () => {
+  const previousKey = process.env.GEMINI_API_KEY
+  process.env.GEMINI_API_KEY = 'test-key'
+  let fetchCalls = 0
+  try {
+    await assert.rejects(
+      generateGeminiText('prompt', {
+        usageModel: {
+          updateOne: async () => {},
+          findOneAndUpdate: () => ({ lean: async () => ({ day: '2026-12-27', requests: 1 }) }),
+        },
+        fetchImpl: async () => {
+          fetchCalls += 1
+          return new Response(JSON.stringify({
+            error: { status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' },
+          }), { status: 429, headers: { 'Content-Type': 'application/json' } })
+        },
+      }),
+      { status: 429 },
+    )
+    assert.equal(fetchCalls, 1)
   } finally {
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY
     else process.env.GEMINI_API_KEY = previousKey

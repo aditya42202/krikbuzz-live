@@ -6,13 +6,10 @@
   "env": {
     "VITE_API_URL": "https://krikbuzz-live-5gwy.onrender.com"
   },
-  "routes": [
+  "rewrites": [
     {
-      "handle": "filesystem"
-    },
-    {
-      "src": "/.*",
-      "dest": "/index.html"
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
