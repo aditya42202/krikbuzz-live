@@ -1,7 +1,8 @@
 import axios from 'axios'
+import { API_BASE_URL } from '../utils/constants.js'
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
   timeout: 10000,
   withCredentials: true,

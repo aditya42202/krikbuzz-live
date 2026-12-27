@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { API_BASE_URL } from '../utils/constants.js'
 
 export const MATCH_CONNECTION_STATES = Object.freeze({
   CONNECTING: 'CONNECTING',
@@ -12,7 +13,7 @@ const INITIAL_RETRY_MS = 500
 const MAX_RETRY_MS = 15000
 
 function webSocketUrl(matchId, since) {
-  const apiUrl = new URL(import.meta.env.VITE_API_URL || 'http://localhost:5000')
+  const apiUrl = new URL(API_BASE_URL)
   apiUrl.protocol = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:'
   apiUrl.pathname = '/ws'
   apiUrl.search = new URLSearchParams({ matchId, since: String(since) }).toString()
